@@ -1,0 +1,83 @@
+{
+  "format": 1,
+  "kind": "index",
+  "sequence": 1,
+  "date": "2026-12-17",
+  "packages": [
+    {
+      "name": "website",
+      "version": "0.1.0",
+      "file": "packages/website-0.1.0.shade-module.json",
+      "sha256": "aed27498610e39c3422e8ae8dfe30e6cc73ede30531ab43b0f50db49fc9c9ece",
+      "shade": "^0.1.0-next.0",
+      "signer": "main"
+    },
+    {
+      "name": "forms",
+      "version": "0.1.0",
+      "file": "packages/forms-0.1.0.shade-module.json",
+      "sha256": "b9952d4a67c00a23290fc4ed0798ccc95edf2f6467004e25217fd2dd431de04f",
+      "shade": "^0.1.0-next.0",
+      "signer": "main"
+    },
+    {
+      "name": "analytics",
+      "version": "0.1.0",
+      "file": "packages/analytics-0.1.0.shade-module.json",
+      "sha256": "1506d14e18ac5fc3ddf0113f8f8df6fb8ab28b34ec90ec5f1a98d1a92ef91edb",
+      "shade": "^0.1.0-next.0",
+      "signer": "main"
+    },
+    {
+      "name": "editorial",
+      "version": "0.1.0",
+      "file": "packages/editorial-0.1.0.shade-module.json",
+      "sha256": "04667f5c5acd47a0ea26c7f7ea6ea64bd04c7596eba9e9f2ff48ae11762e4df4",
+      "shade": "^0.1.0-next.0",
+      "signer": "main"
+    },
+    {
+      "name": "commerce",
+      "version": "0.2.0",
+      "file": "packages/commerce-0.2.0.shade-module.json",
+      "sha256": "4fdfc5ea85942ea23ce0a7af2f6f127eb0c95e45dc644c1581378c54487e62b9",
+      "shade": "^0.1.0-next.0",
+      "signer": "main"
+    },
+    {
+      "name": "payments",
+      "version": "0.1.0",
+      "file": "packages/payments-0.1.0.shade-module.json",
+      "sha256": "86ce6f6e4433ddb95c44a5a7dfc4b2128b09167b47f4bb25f9e71b847fd9c5a6",
+      "shade": "^0.1.0-next.0",
+      "signer": "main"
+    },
+    {
+      "name": "appointments",
+      "version": "0.1.0",
+      "file": "packages/appointments-0.1.0.shade-module.json",
+      "sha256": "8f3a336519cfb1b482fb76771d5aa429592550faf859d7e2e3bee752a7a6bf00",
+      "shade": "^0.1.0-next.0",
+      "signer": "main"
+    },
+    {
+      "name": "import",
+      "version": "0.1.0",
+      "file": "packages/import-0.1.0.shade-module.json",
+      "sha256": "a79a4f3e2d0cd03898953e115bbf3f43765a6c0d8a775ce5a945449262b0c393",
+      "shade": "^0.1.0-next.0",
+      "signer": "main"
+    }
+  ],
+  "flavours": [
+    {
+      "name": "website",
+      "file": "flavours/website.json",
+      "sha256": "8bbdf498069d995b54eabf85a6d43d6fcb8f284bd64bf12b4b7088a0a58ccadc"
+    }
+  ],
+  "signature": {
+    "key": "main",
+    "value": "lqVu5KjlGoFRA2jdbO2bFI8ZCi4p3yX93UISvtqviKLWkNvQcj5/Jm/wUiARFOLyC2enwbDvUnpfXqaMg5L+CA=="
+  }
+}

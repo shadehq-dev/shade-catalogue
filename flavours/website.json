@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "name": "website",
+  "title": {
+    "en": "Website",
+    "nl": "Website"
+  },
+  "description": {
+    "en": "Pages, a blog, forms and visitor statistics.",
+    "nl": "Pagina's, een blog, formulieren en bezoekersstatistieken."
+  },
+  "language": "en",
+  "packages": {
+    "website": "^0.1.0",
+    "forms": "^0.1.0",
+    "analytics": "^0.1.0"
+  },
+  "settings": {},
+  "sample": false,
+  "kind": "flavour",
+  "signature": {
+    "key": "main",
+    "value": "EOhRrZklR/4X892saKC8rg5PiRALAJ8iUYZqRuMU+djQ4oq0vw2P3FpHtumvl672WsJ3wXIJjn8jZzO3mup2Dg=="
+  }
+}
