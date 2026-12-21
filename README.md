@@ -13,3 +13,18 @@ adds files, never alters them.
 - `Dockerfile` + `Caddyfile` — a self-contained static mirror of the repo root, for
   self-hosting a byte-identical catalogue (Coolify builds it on every push while the VPS
   hosting runs).
+
+## Deploy (Cloudflare Pages)
+
+The official site is a Pages project connected to this repo, building on every push. Dashboard
+settings — full details in [web/README.md](web/README.md):
+
+| Setting | Value |
+| --- | --- |
+| Build command | `cd web && npx --yes pnpm@12.18.0 install --frozen-lockfile && npx --yes pnpm@12.18.0 run build` |
+| Publish directory | `web/dist` |
+| Node version | env var `NODE_VERSION=26` |
+| Root directory | leave unset |
+
+Then add the custom domain `catalogue.shadehq.dev` and point its DNS record at the Pages
+project; the `_headers` cache and security rules travel with the repo.

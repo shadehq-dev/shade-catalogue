@@ -48,12 +48,21 @@ push. Project settings in the Pages dashboard:
 
 | Setting | Value |
 | --- | --- |
-| Build command | `cd web && pnpm install --frozen-lockfile && pnpm run build` |
+| Build command | `cd web && npx --yes pnpm@12.18.0 install --frozen-lockfile && npx --yes pnpm@12.18.0 run build` |
 | Publish directory | `web/dist` |
 | Node version | `26` (env var `NODE_VERSION`, see `engines` in `package.json`) |
+| Root directory | leave **unset** — the build needs the repo root, where the machine files live |
 
-`web/dist` then contains the frontend **and** byte-identical copies of the machine files,
-plus `_headers` (cache policy) and `robots.txt` from `web/public/`.
+The build command pins pnpm through `npx` (the version named in `packageManager`), so it does
+not depend on which pnpm the Pages build image happens to carry. `web/dist` then contains the
+frontend **and** byte-identical copies of the machine files, plus `_headers` (cache and
+security policy), `robots.txt`, `llms.txt`, `.well-known/security.txt` and the sitemap.
+
+After the first deploy: add the custom domain `catalogue.shadehq.dev` in the Pages project,
+point the DNS record at the project's `*.pages.dev` name (the zone is already on Cloudflare),
+verify the machine paths serve byte-identical files (`/index.json`, `/packages/…`,
+`/presets/website.json`), and only then retire the Coolify resource. Instances keep using the
+same URL — they verify signatures, not the host.
 
 Cache policy (`web/public/_headers`): `index.json`, `revocations.json` and `presets/*.json`
 change in place at the same path, so they are `no-cache`; `packages/*` carries its version in
