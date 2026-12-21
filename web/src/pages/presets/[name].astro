@@ -1,6 +1,6 @@
 ---
 import Base from '../../layouts/Base.astro';
-import { catalogue, type PresetInfo } from '../../data';
+import { catalogue, revocationsFor, type PresetInfo } from '../../data';
 
 export function getStaticPaths() {
   return catalogue.presets.map((p) => ({
@@ -17,20 +17,36 @@ const { preset: p } = Astro.props;
 const moduleNames = new Set(catalogue.modules.map((m) => m.name));
 const locales = [...new Set([...Object.keys(p.title), ...Object.keys(p.description)])];
 const hasSettings = Object.keys(p.settings).length > 0;
+const revoked = revocationsFor(p.name);
 ---
 
 <Base title={p.title.en ?? p.name} description={p.description.en ?? ''}>
-  <p class="back"><a href="/">← All presets</a></p>
+  <nav class="crumbs" aria-label="Breadcrumb">
+    <a href="/">Catalogue</a>
+    <span aria-hidden="true">/</span>
+    <a href="/#presets">Presets</a>
+    <span aria-hidden="true">/</span>
+    <span aria-current="page">{p.name}</span>
+  </nav>
 
   <header>
     <h1 class="page-title">
       {p.title.en ?? p.name}
-      {p.sample && <span class="badge">sample content</span>}
+      <span class="badges">
+        {p.sample && <span class="badge">sample content</span>}
+        {revoked.length > 0 && <span class="badge error">revoked</span>}
+      </span>
     </h1>
+    {revoked.length > 0 && (
+      <p class="notice">
+        <strong>Revoked.</strong> This preset appears in the signed{' '}
+        <a href="/revocations.json">revocation list</a>; instances refuse it.
+      </p>
+    )}
   </header>
 
   {locales.map((locale) => (
-    <section class="cap">
+    <section class="cap" lang={locale}>
       <p class="eyebrow">{locale}</p>
       {p.title[locale] && <h3>{p.title[locale]}</h3>}
       {p.description[locale] && <p>{p.description[locale]}</p>}

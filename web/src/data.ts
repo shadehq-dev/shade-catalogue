@@ -7,7 +7,7 @@ import path from 'node:path';
  * package files it names, the preset manifests in presets/ and the signed
  * revocations.json. Nothing here is fetched at runtime; the pages are static.
  *
- * Run the build from web/ (npm run build) so process.cwd() is web/; set
+ * Run the build from web/ (pnpm build) so process.cwd() is web/; set
  * CATALOGUE_ROOT to point at the repo root explicitly if you run from elsewhere.
  */
 
@@ -94,6 +94,46 @@ export const catalogue = { index, revocations, modules, presets };
 /** The presets whose package list names this module. */
 export const presetsUsing = (moduleName: string): PresetInfo[] =>
   presets.filter((p) => moduleName in p.packages);
+
+/**
+ * A capability line that names an HTTP route, such as
+ * "GET /components/:name (session)" or "POST /builds/report (token)".
+ * Lines that are not routes (hosts, event names, plain words) parse to null.
+ */
+export interface RouteLine {
+  method: string;
+  path: string;
+  auth: string | null;
+  /** True for POST, PUT, PATCH and DELETE; GET reads stay outlined. */
+  mutating: boolean;
+}
+
+const ROUTE = /^(GET|POST|PUT|PATCH|DELETE)\s+(\S+?)(?:\s+\(([^)]*)\))?$/;
+
+export function parseRouteLine(line: string): RouteLine | null {
+  const m = ROUTE.exec(line.trim());
+  if (!m) return null;
+  const method = m[1];
+  return {
+    method,
+    path: m[2],
+    auth: m[3] ?? null,
+    mutating: method !== 'GET',
+  };
+}
+
+/**
+ * The raw revocation entries that name this module or preset. The list is
+ * empty until a revocation happens; entries are matched defensively because
+ * their exact shape is only fixed once the first one exists.
+ */
+export function revocationsFor(name: string): string[] {
+  return (revocations.packages ?? [])
+    .map((e: unknown) => (typeof e === 'string' ? e : JSON.stringify(e)))
+    .filter(
+      (e: string) => e === name || e.startsWith(`${name}@`) || e.includes(`"${name}"`),
+    );
+}
 
 const LABELS: Record<string, string> = {
   http: 'HTTP routes',

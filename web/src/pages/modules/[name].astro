@@ -1,6 +1,7 @@
 ---
 import Base from '../../layouts/Base.astro';
-import { catalogue, presetsUsing, humanize, formatValue, type ModuleInfo } from '../../data';
+import Lines from '../../components/Lines.astro';
+import { catalogue, presetsUsing, revocationsFor, humanize, formatValue, type ModuleInfo } from '../../data';
 
 export function getStaticPaths() {
   return catalogue.modules.map((m) => ({
@@ -15,16 +16,35 @@ interface Props {
 
 const { module: m } = Astro.props;
 const presets = presetsUsing(m.name);
+const revoked = revocationsFor(m.name);
 const capabilities = Object.entries(m.capabilities);
 const adminPlaces = Object.entries(m.adminPlaces);
 ---
 
 <Base title={m.name} description={m.description}>
-  <p class="back"><a href="/">← All modules</a></p>
+  <nav class="crumbs" aria-label="Breadcrumb">
+    <a href="/">Catalogue</a>
+    <span aria-hidden="true">/</span>
+    <a href="/#modules">Modules</a>
+    <span aria-hidden="true">/</span>
+    <span aria-current="page">{m.name}</span>
+  </nav>
 
   <header>
-    <h1 class="page-title">{m.name} <span class="badge solid">{m.version}</span></h1>
+    <h1 class="page-title">
+      {m.name}
+      <span class="badges">
+        <span class="badge solid">{m.version}</span>
+        {revoked.length > 0 && <span class="badge error">revoked</span>}
+      </span>
+    </h1>
     <p class="lede">{m.description}</p>
+    {revoked.length > 0 && (
+      <p class="notice">
+        <strong>Revoked.</strong> This package appears in the signed{' '}
+        <a href="/revocations.json">revocation list</a>; instances refuse it.
+      </p>
+    )}
   </header>
 
   <dl class="facts">
@@ -54,10 +74,10 @@ const adminPlaces = Object.entries(m.adminPlaces);
           cap.lines.length > 12 ? (
             <details>
               <summary>{cap.lines.length} entries</summary>
-              <ul class="lines">{cap.lines.map((line) => <li>{line}</li>)}</ul>
+              <Lines lines={cap.lines} />
             </details>
           ) : (
-            <ul class="lines">{cap.lines.map((line) => <li>{line}</li>)}</ul>
+            <Lines lines={cap.lines} />
           )
         )}
       </section>
@@ -67,14 +87,14 @@ const adminPlaces = Object.entries(m.adminPlaces);
   {m.uses.length > 0 && (
     <section>
       <h2>Uses</h2>
-      <ul class="lines">{m.uses.map((u) => <li>{u}</li>)}</ul>
+      <Lines lines={m.uses} />
     </section>
   )}
 
   {m.bundled.length > 0 && (
     <section>
       <h2>Bundled dependencies</h2>
-      <ul class="lines">{m.bundled.map((b) => <li>{b}</li>)}</ul>
+      <Lines lines={m.bundled} />
     </section>
   )}
 

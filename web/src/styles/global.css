@@ -15,6 +15,7 @@
   --text-muted: #6b6b6b;
   --primary: #171717;
   --on-primary: #ffffff;
+  --error: #c10007;
   --layer-2: #525252;
   --layer-3: #a3a3a3;
   --layer-4: #d4d4d4;
@@ -73,6 +74,7 @@
     --text-muted: #a3a3a3;
     --primary: #ffffff;
     --on-primary: #171717;
+    --error: #ff6467;
     --layer-2: #a3a3a3;
     --layer-3: #525252;
     --layer-4: #3a3a3a;
@@ -648,4 +650,127 @@ footer.site {
   line-height: var(--lh-xs);
   color: var(--text-muted);
   max-width: 96ch;
+}
+
+/* ---------- Breadcrumbs ---------- */
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin-bottom: var(--s-5);
+  font: 500 var(--fs-label) / var(--lh-label) var(--font-mono);
+  letter-spacing: var(--ls-label);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.crumbs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.crumbs a:hover {
+  color: var(--text-highlighted);
+}
+
+.crumbs [aria-current='page'] {
+  color: var(--text-highlighted);
+}
+
+/* ---------- Route lines: method badge, path, auth ---------- */
+.lines li.route {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  font-family: var(--font-sans);
+}
+
+.method {
+  font: 500 var(--fs-label) / var(--lh-label) var(--font-mono);
+  letter-spacing: var(--ls-label);
+  padding: 1px var(--s-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-accented);
+  color: var(--text-highlighted);
+}
+
+.method.mutating {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+
+.auth {
+  font: 400 var(--fs-xs) / var(--lh-xs) var(--font-mono);
+  color: var(--text-muted);
+}
+
+/* ---------- Status: the error hue, always paired with a word ---------- */
+.badge.error {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.notice {
+  border: 1px solid var(--error);
+  border-radius: var(--radius);
+  padding: var(--s-4) var(--s-5);
+  margin-top: var(--s-4);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  color: var(--text);
+}
+
+.notice strong {
+  color: var(--error);
+}
+
+.badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+/* ---------- Listing filter (hidden until the script shows it: no-JS keeps the full list) ---------- */
+.filter {
+  margin-bottom: var(--s-4);
+}
+
+.filter input {
+  width: 100%;
+  max-width: 420px;
+  min-height: 44px;
+  padding: 0 var(--s-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text-highlighted);
+  font: 400 var(--fs-ui) / var(--lh-ui) var(--font-sans);
+}
+
+.filter input:focus {
+  border-color: var(--border-accented);
+}
+
+.no-matches {
+  margin-top: var(--s-3);
+  font-size: var(--fs-ui);
+  color: var(--text-muted);
+}
+
+/* ---------- Misc ---------- */
+[hidden] {
+  display: none !important;
+}
+
+pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: inherit;
 }

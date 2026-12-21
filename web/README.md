@@ -33,6 +33,9 @@ pnpm dev         # http://localhost:4321 — also serves the machine files (/ind
                  # middleware in astro.config.mjs
 pnpm build       # astro build + assemble into web/dist (the publish directory)
 pnpm preview     # serves web/dist: the exact published output, machine files included
+pnpm check       # astro check: types across the pages and src/
+pnpm test        # vitest: catalogue integrity (index hashes vs the actual files),
+                 # the route-line parser, revocation matching
 ```
 
 The build reads the catalogue from the repo root (one level up); run it from `web/`, or set
@@ -57,6 +60,15 @@ change in place at the same path, so they are `no-cache`; `packages/*` carries i
 the filename and is hash-verified against the signed index, so it is cached immutable; HTML
 revalidates. The catch-all rule is revalidate-only, so no rule-matching order can make a
 machine file long-cacheable.
+
+Security headers (CSP, HSTS, `X-Content-Type-Options`, `Referrer-Policy`,
+`Permissions-Policy`, COOP — the same set as the main site, minus its analytics) are repeated
+in every `_headers` rule, so any rule-matching order keeps them. The pages carry no inline
+scripts or styles (`build.inlineStylesheets: 'never'` and `vite.build.assetsInlineLimit: 0`
+in `astro.config.mjs`; the listing filter is bundled to a file under `/_astro/`), so the CSP
+needs no hashes. `public/` also carries `llms.txt`, `.well-known/security.txt`,
+`site.webmanifest` with the app icons, and the brand OG image; `src/pages/sitemap.xml.ts`
+builds the sitemap from the catalogue data, and every page gets canonical and Open Graph tags.
 
 Custom domain: `catalogue.shadehq.dev` (DNS zone is on Cloudflare; point the record at the
 Pages project's `*.pages.dev` name). Instances keep using the same URL — they verify

@@ -1,0 +1,22 @@
+# SHADE catalogue
+
+> The official, signed module catalogue for SHADE instances, at https://catalogue.shadehq.dev. Instances fetch the signed files at fixed paths and verify every signature and SHA-256 before installing anything. SHADE is open source under the Apache License 2.0.
+
+## Machine endpoints
+- [index.json](https://catalogue.shadehq.dev/index.json): the signed index of packages and presets — sequence, date, per package its name, version, SHA-256, SHADE range and signer
+- [revocations.json](https://catalogue.shadehq.dev/revocations.json): the signed revocation list
+- `/packages/<name>-<version>.shade-module.json`: one signed package per file
+- `/presets/<name>.json`: one signed preset manifest per file
+
+An instance reads the catalogue address from `SHADE_MODULE_CATALOGUE` (default `https://catalogue.shadehq.dev` when a preset is chosen); `shade doctor` checks the index.
+
+## Pages for humans
+- [Catalogue](https://catalogue.shadehq.dev/): the modules, presets and revocations
+- `/modules/<name>/`: one page per package — description, facts, capabilities, HTTP routes
+- `/presets/<name>/`: one page per preset manifest — localized title and description, packages, settings
+- [sitemap.xml](https://catalogue.shadehq.dev/sitemap.xml)
+
+## Elsewhere
+- [Documentation](https://docs.shadehq.dev)
+- [Main site](https://shadehq.dev)
+- [GitHub repository](https://github.com/shadehq-dev/shade)

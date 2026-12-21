@@ -1,0 +1,28 @@
+---
+// A ruled list of capability lines. Lines that name an HTTP route render as a
+// method badge, the path and its auth annotation; everything else stays a plain
+// mono line. Mutating methods (POST, PUT, PATCH, DELETE) fill their badge, GET
+// stays outlined — a monochrome distinction, per the brand.
+import { parseRouteLine } from '../data';
+
+interface Props {
+  lines: string[];
+}
+
+const { lines } = Astro.props;
+---
+
+<ul class="lines">
+  {lines.map((line) => {
+    const route = parseRouteLine(line);
+    return route ? (
+      <li class="route">
+        <span class={`method${route.mutating ? ' mutating' : ''}`}>{route.method}</span>
+        <code>{route.path}</code>
+        {route.auth && <span class="auth">{route.auth}</span>}
+      </li>
+    ) : (
+      <li>{line}</li>
+    );
+  })}
+</ul>

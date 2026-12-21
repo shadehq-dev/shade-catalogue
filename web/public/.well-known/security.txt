@@ -1,0 +1,6 @@
+Contact: mailto:security@shadehq.dev
+Contact: https://github.com/shadehq-dev/shade/security/advisories/new
+Expires: 2027-12-01T00:00:00.000Z
+Preferred-Languages: en, nl
+Canonical: https://catalogue.shadehq.dev/.well-known/security.txt
+Policy: https://shadehq.dev/security

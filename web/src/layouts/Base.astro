@@ -5,12 +5,17 @@ import Logo from '../components/Logo.astro';
 interface Props {
   title: string;
   description?: string;
+  noindex?: boolean;
 }
 
 const {
   title,
   description = 'The signed module catalogue for SHADE instances.',
+  noindex = false,
 } = Astro.props;
+
+const canonical = new URL(Astro.url.pathname, Astro.site!);
+const ogImage = new URL('/shade-og-dark.png', Astro.site!);
 ---
 
 <!doctype html>
@@ -21,9 +26,22 @@ const {
     <title>{title} · SHADE</title>
     <meta name="description" content={description} />
     <meta name="color-scheme" content="dark light" />
+    <link rel="canonical" href={canonical} />
+    {noindex && <meta name="robots" content="noindex" />}
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="SHADE" />
+    <meta property="og:title" content={`${title} · SHADE`} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="preload" href="/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -38,7 +56,7 @@ const {
           <a href="/#machines">For machines</a>
         </nav>
         <div class="tools">
-          <a class="btn-ghost" href="https://shadehq.dev">shadehq.dev</a>
+          <a class="btn-ghost" href="https://docs.shadehq.dev">Docs</a>
         </div>
       </div>
     </header>

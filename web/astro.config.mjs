@@ -50,5 +50,10 @@ function catalogueDevFiles() {
 export default defineConfig({
   site: 'https://catalogue.shadehq.dev',
   output: 'static',
+  // Styles go to files, never inline <style> tags, so the CSP in public/_headers
+  // can stay strict (style-src 'self'). Scripts are bundled to files the same way:
+  // assetsInlineLimit 0 keeps even small hoisted scripts out of the HTML.
+  build: { inlineStylesheets: 'never' },
+  vite: { build: { assetsInlineLimit: 0 } },
   integrations: [catalogueDevFiles()],
 });
