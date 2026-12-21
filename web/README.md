@@ -27,12 +27,12 @@ if any frontend output file would occupy a catalogue path.
 
 ```sh
 cd web
-npm install
-npm run dev      # http://localhost:4321 — also serves the machine files (/index.json,
+pnpm install
+pnpm dev         # http://localhost:4321 — also serves the machine files (/index.json,
                  # /packages/…, /presets/….json) from the repo root, via the dev-only
                  # middleware in astro.config.mjs
-npm run build    # astro build + assemble into web/dist (the publish directory)
-npm run preview  # serves web/dist: the exact published output, machine files included
+pnpm build       # astro build + assemble into web/dist (the publish directory)
+pnpm preview     # serves web/dist: the exact published output, machine files included
 ```
 
 The build reads the catalogue from the repo root (one level up); run it from `web/`, or set
@@ -45,7 +45,7 @@ push. Project settings in the Pages dashboard:
 
 | Setting | Value |
 | --- | --- |
-| Build command | `cd web && npm ci && npm run build` |
+| Build command | `cd web && pnpm install --frozen-lockfile && pnpm run build` |
 | Publish directory | `web/dist` |
 | Node version | `26` (env var `NODE_VERSION`, see `engines` in `package.json`) |
 
