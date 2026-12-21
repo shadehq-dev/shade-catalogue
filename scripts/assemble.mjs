@@ -1,25 +1,24 @@
 #!/usr/bin/env node
 /**
- * Assembles the Cloudflare Pages publish directory (web/dist) after `astro build`:
+ * Assembles the Cloudflare Pages publish directory (dist/) after `astro build`:
  * the generated frontend plus byte-identical copies of the catalogue's machine
  * files, then guards the invariant that no frontend file may ever occupy a
  * catalogue path.
  *
- * The repo root is the catalogue: every top-level entry except web/ itself,
- * .git and dotfiles is copied into the publish directory, so a file added at
- * the root for machines (a future flavours/ or sample/, say) is published
- * automatically, exactly like the mirror Dockerfile's `COPY .` does.
- *
- * Run from web/ (npm run build does this). Fails loudly on any collision or
- * byte difference: a publication that would alter a signed file must not ship.
+ * The repo root holds the machine files next to the frontend project; which
+ * top-level entries are catalogue data is defined once in
+ * scripts/catalogue-files.mjs, so a machine file added at the root is published
+ * automatically. Run from the repo root (pnpm build does this). Fails loudly on
+ * any collision or byte difference: a publication that would alter a signed
+ * file must not ship.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isCatalogueEntry } from './catalogue-files.mjs';
 
-const webRoot = process.cwd();
-const root = path.resolve(webRoot, '..');
-const dist = path.join(webRoot, 'dist');
+const root = process.cwd();
+const dist = path.join(root, 'dist');
 
 const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
@@ -45,10 +44,6 @@ function copyRecursive(from, to) {
   }
 }
 
-// Top-level entries that are not catalogue data.
-const skipped = new Set(['web', '.git']);
-const isCatalogueEntry = (name) => !skipped.has(name) && !name.startsWith('.');
-
 if (!fs.existsSync(dist)) {
   console.error(`assemble: ${dist} does not exist — did astro build run first?`);
   process.exit(1);
@@ -58,7 +53,7 @@ if (!fs.existsSync(dist)) {
 const emitted = new Map();
 walk(dist, (rel, abs) => emitted.set(rel, sha256(abs)));
 
-// 2. The catalogue's machine files, by relative path.
+// 2. The catalogue's machine files, by relative path (project files skipped).
 const machine = new Map();
 for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
   if (!isCatalogueEntry(entry.name)) continue;

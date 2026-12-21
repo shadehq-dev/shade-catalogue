@@ -1,16 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig } from 'astro/config';
+import { isCatalogueEntry } from './scripts/catalogue-files.mjs';
 
-// Dev only: serve the catalogue's machine files from the repo root at their exact paths, so
-// the links on the pages (/index.json, /packages/…, /presets/….json) work in `npm run dev`
-// like they do on the published site, where scripts/assemble.mjs copies those files into the
-// publish directory. The same top-level entries assemble publishes are served (everything
-// except web/, .git and dotfiles); anything else falls through to Astro. Builds are
-// unaffected: this hook only runs for the dev server.
+// Dev only: serve the catalogue's machine files from the repo root at their
+// exact paths, so the links on the pages (/index.json, /packages/…,
+// /presets/….json) work in `pnpm dev` like they do on the published site, where
+// scripts/assemble.mjs copies those files into the publish directory. Which
+// top-level entries are catalogue data is defined in scripts/catalogue-files.mjs;
+// anything else falls through to Astro. Builds are unaffected: this hook only
+// runs for the dev server.
 function catalogueDevFiles() {
-  const root = path.resolve(process.cwd(), '..');
-  const skipped = new Set(['web', '.git']);
+  const root = process.cwd();
   const types = {
     '.json': 'application/json',
     '.md': 'text/markdown; charset=utf-8',
@@ -30,7 +31,7 @@ function catalogueDevFiles() {
             return next();
           }
           const top = rel.replace(/^\/+/, '').split('/')[0];
-          if (!top || skipped.has(top) || top.startsWith('.')) return next();
+          if (!top || !isCatalogueEntry(top)) return next();
           const file = path.resolve(root, `.${rel}`);
           if (!file.startsWith(root + path.sep)) return next();
           if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return next();
@@ -44,9 +45,9 @@ function catalogueDevFiles() {
   };
 }
 
-// Static output. The build reads the signed catalogue files from the repo root (one level
-// up) and emits HTML; scripts/assemble.mjs then adds byte-identical copies of the machine
-// files to the publish directory. See README.md.
+// Static output. The build reads the signed catalogue files from the repo root
+// and emits HTML into dist/; scripts/assemble.mjs then adds byte-identical
+// copies of the machine files to the publish directory. See README.md.
 export default defineConfig({
   site: 'https://catalogue.shadehq.dev',
   output: 'static',

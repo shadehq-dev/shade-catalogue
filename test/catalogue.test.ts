@@ -5,9 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { canonicalJson } from '../src/canonical-json';
 import { catalogue, parseRouteLine, revocationsFor } from '../src/data';
 
-// Run from web/ (pnpm test), so the repo root — the catalogue — is one level up,
-// the same relative root src/data.ts reads.
-const root = path.resolve(process.cwd(), '..');
+// Run from the repo root (pnpm test does), the same root src/data.ts reads.
+const root = process.cwd();
 
 // The index's SHA-256 entries are hashes of the file's canonical JSON, not of
 // its raw bytes — the same hash an instance computes in checkIndexedPackage

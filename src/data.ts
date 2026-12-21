@@ -3,12 +3,12 @@ import path from 'node:path';
 
 /**
  * The catalogue data behind the public frontend, read at build time from the
- * repo root (one level up from web/): the signed index.json, the signed
- * package files it names, the preset manifests in presets/ and the signed
- * revocations.json. Nothing here is fetched at runtime; the pages are static.
+ * repo root: the signed index.json, the signed package files it names, the
+ * preset manifests the index names (presets/) and the signed revocations.json.
+ * Nothing here is fetched at runtime; the pages are static.
  *
- * Run the build from web/ (pnpm build) so process.cwd() is web/; set
- * CATALOGUE_ROOT to point at the repo root explicitly if you run from elsewhere.
+ * Run the build from the repo root (pnpm build does); set CATALOGUE_ROOT to
+ * point at a different catalogue root explicitly.
  */
 
 export interface IndexEntry {
@@ -46,7 +46,7 @@ export interface PresetInfo {
   sample: boolean;
 }
 
-const root = process.env.CATALOGUE_ROOT ?? path.resolve(process.cwd(), '..');
+const root = process.env.CATALOGUE_ROOT ?? process.cwd();
 
 function readJson(rel: string): any {
   return JSON.parse(fs.readFileSync(path.join(root, rel), 'utf8'));

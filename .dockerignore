@@ -1,4 +1,18 @@
+# The mirror image (Dockerfile) carries only the catalogue's machine files;
+# the frontend project stays out of it.
 .git
-web/node_modules
-web/dist
-web/.astro
+.gitignore
+.dockerignore
+node_modules
+dist
+.astro
+src
+public
+scripts
+test
+package.json
+pnpm-lock.yaml
+astro.config.mjs
+tsconfig.json
+vitest.config.ts
+README.md
