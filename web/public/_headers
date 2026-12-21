@@ -1,0 +1,28 @@
+# Machine files that change in place at the same path must always revalidate:
+# instances poll them for a newer sequence.
+/index.json
+  Cache-Control: no-cache
+/revocations.json
+  Cache-Control: no-cache
+/presets/*.json
+  Cache-Control: no-cache
+
+# Package files carry their version in the filename and are verified by SHA-256
+# against the signed index, so long caching is safe: a stale copy fails
+# verification rather than installing wrong bytes.
+/packages/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Frontend assets with content-hashed filenames.
+/_astro/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The self-hosted fonts (Geist, Geist Mono; SIL OFL, see /fonts/OFL.txt).
+/fonts/*
+  Cache-Control: public, max-age=86400
+
+# Everything else (the HTML pages) revalidates. This catch-all is deliberately
+# revalidate-only and listed last, so under any rule-matching order a machine
+# file gets either its own rule above or a revalidate — never long caching.
+/*
+  Cache-Control: public, max-age=0, must-revalidate

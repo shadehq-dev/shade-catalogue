@@ -1,0 +1,70 @@
+# web/ — the public frontend of catalogue.shadehq.dev
+
+An [Astro](https://astro.build) static site that turns the signed catalogue files in the repo
+root into human-readable pages. It is generated at build time; nothing is fetched at runtime.
+
+Branding follows SHADE's design system: the tokens and components are the ones
+`shade-site-static/src/styles/redesign.css` applies (monochrome neutrals, borders not shadows,
+pills for badges and buttons, the dot-grid motif), with Geist and Geist Mono self-hosted from
+`public/fonts/` (SIL OFL, `OFL.txt` alongside) and the logo and favicons from the site's
+`public/`. Light and dark follow the visitor's system setting, as the docs do.
+
+- `/` — the listing: modules, presets, revocations, the machine paths
+- `/modules/<name>/` — one page per package: description, facts, capabilities, presets using it
+- `/presets/<name>/` — one page per preset manifest: localized title/description, packages, settings
+- `/404.html` — the not-found page
+
+## The invariant
+
+The repo root **is** the catalogue: instances fetch `index.json`, `revocations.json`,
+`packages/*` and `presets/*.json` at their exact paths and verify signatures and SHA-256.
+The frontend may only **add** files, never alter a catalogue file. `scripts/assemble.mjs`
+enforces this at build time: it copies every top-level catalogue entry into the publish
+directory byte-identical, verifies each copy against its source by hash, and fails the build
+if any frontend output file would occupy a catalogue path.
+
+## Develop
+
+```sh
+cd web
+npm install
+npm run dev      # http://localhost:4321 — also serves the machine files (/index.json,
+                 # /packages/…, /presets/….json) from the repo root, via the dev-only
+                 # middleware in astro.config.mjs
+npm run build    # astro build + assemble into web/dist (the publish directory)
+npm run preview  # serves web/dist: the exact published output, machine files included
+```
+
+The build reads the catalogue from the repo root (one level up); run it from `web/`, or set
+`CATALOGUE_ROOT` to the repo root explicitly.
+
+## Deploy (Cloudflare Pages)
+
+The official site is a Cloudflare Pages project connected to this repo, building on every
+push. Project settings in the Pages dashboard:
+
+| Setting | Value |
+| --- | --- |
+| Build command | `cd web && npm ci && npm run build` |
+| Publish directory | `web/dist` |
+| Node version | `26` (env var `NODE_VERSION`, see `engines` in `package.json`) |
+
+`web/dist` then contains the frontend **and** byte-identical copies of the machine files,
+plus `_headers` (cache policy) and `robots.txt` from `web/public/`.
+
+Cache policy (`web/public/_headers`): `index.json`, `revocations.json` and `presets/*.json`
+change in place at the same path, so they are `no-cache`; `packages/*` carries its version in
+the filename and is hash-verified against the signed index, so it is cached immutable; HTML
+revalidates. The catch-all rule is revalidate-only, so no rule-matching order can make a
+machine file long-cacheable.
+
+Custom domain: `catalogue.shadehq.dev` (DNS zone is on Cloudflare; point the record at the
+Pages project's `*.pages.dev` name). Instances keep using the same URL — they verify
+signatures, not the host.
+
+## Mirrors
+
+The root `Dockerfile` + `Caddyfile` are unchanged and still build a self-contained mirror that
+serves the repo root as-is (machine files; the `web/` source comes along, harmlessly, like
+`Caddyfile` itself). `.dockerignore` keeps `web/node_modules`, `web/dist` and `web/.astro`
+out of that image. A mirror needs no frontend: instances only fetch the machine paths.

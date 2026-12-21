@@ -1,0 +1,13 @@
+---
+// The SHADE logo, as in shade-brand/logos and shade-site-static/src/components/Logo.astro.
+// `id` keeps each gradient unique on the page; currentColor follows the mode's text colour,
+// so the same mark serves light and dark (the -ink/-white files' job on the site).
+interface Props {
+  id: string;
+  width: number;
+  height: number;
+}
+const { id, width, height } = Astro.props;
+---
+
+<svg width={width} height={height} viewBox="0 0 223.9 53" aria-hidden="true" focusable="false" style="display: block"><defs><linearGradient id={id} gradientUnits="userSpaceOnUse" x1="-0.5" y1="8.5" x2="35.5" y2="44.5"><stop offset="0.2" style="stop-color: currentColor; stop-opacity: 0.3"></stop><stop offset="0.8" style="stop-color: currentColor"></stop></linearGradient></defs><path d="M32.5 5.5H11A5.5 5.5 0 0 0 5.5 11V21A5.5 5.5 0 0 0 11 26.5H24A5.5 5.5 0 0 1 29.5 32V42A5.5 5.5 0 0 1 24 47.5H2.5" fill="none" stroke={`url(#${id})`} stroke-width="11"></path><path d="M41.36 53V0H52.42V20.74H72.08V0H83.15V53H72.08V30.72H52.42V53ZM87.92 50.93 103.66 0H120.56L136.31 50.93L134.92 53H125.71L122.48 42.25H101.74L98.52 53H89.3ZM104.74 32.26H119.49L112.73 9.99H111.5ZM141.08 53V0H161.2Q182.86 0 182.86 21.66V31.34Q182.86 53 161.2 53ZM152.14 43.01H161.82Q171.8 43.01 171.8 33.03V19.97Q171.8 9.99 161.82 9.99H152.14ZM187.63 53V0H223.89V9.99H198.69V20.74H221.58V30.72H198.69V43.01H223.89V53Z" style="fill: currentColor"></path></svg>

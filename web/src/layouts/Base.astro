@@ -1,0 +1,67 @@
+---
+import '../styles/global.css';
+import Logo from '../components/Logo.astro';
+
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const {
+  title,
+  description = 'The signed module catalogue for SHADE instances.',
+} = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} · SHADE</title>
+    <meta name="description" content={description} />
+    <meta name="color-scheme" content="dark light" />
+    <link rel="preload" href="/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site">
+      <div class="wrap">
+        <a href="/" class="brand" aria-label="SHADE catalogue, home">
+          <Logo id="logo-head" width={101} height={24} />
+        </a>
+        <nav class="main" aria-label="Sections">
+          <a href="/#modules">Modules</a>
+          <a href="/#presets">Presets</a>
+          <a href="/#machines">For machines</a>
+        </nav>
+        <div class="tools">
+          <a class="btn-ghost" href="https://shadehq.dev">shadehq.dev</a>
+        </div>
+      </div>
+    </header>
+    <main id="main" class="wrap">
+      <slot />
+    </main>
+    <footer class="site">
+      <div class="wrap">
+        <div class="brand-foot">
+          <a href="/" class="brand" aria-label="SHADE catalogue, home">
+            <Logo id="logo-foot" width={93} height={22} />
+          </a>
+          <p>
+            SHADE is the system a business or organisation runs on: its website, its shop, its
+            bookings and the admin behind them.
+          </p>
+        </div>
+        <p class="legal">
+          SHADE is open source under the Apache License 2.0. This page is generated at build time
+          from the signed catalogue files; instances fetch the raw files at their fixed paths and
+          verify every signature and SHA-256 before installing anything.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

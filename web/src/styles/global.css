@@ -1,0 +1,651 @@
+/* The SHADE look, from shade-brand (tokens.json) as the site applies it in
+   shade-site-static/src/styles/redesign.css: monochrome neutrals only, Geist and Geist Mono
+   self-hosted, borders not shadows, pills for badges and buttons, a 4px spacing grid, and the
+   dot grid as the one motif. Light and dark follow the visitor's system setting, as the docs do. */
+
+/* ---------- Tokens (values from the site's redesign.css) ---------- */
+:root {
+  --bg: #ffffff;
+  --bg-muted: #fafafa;
+  --bg-elevated: #f5f5f5;
+  --rule: #e5e5e5;
+  --border-accented: #737373;
+  --text-highlighted: #171717;
+  --text: #404040;
+  --text-muted: #6b6b6b;
+  --primary: #171717;
+  --on-primary: #ffffff;
+  --layer-2: #525252;
+  --layer-3: #a3a3a3;
+  --layer-4: #d4d4d4;
+  --dot: rgba(0, 0, 0, 0.09);
+  --head-bg: rgba(255, 255, 255, 0.9);
+  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --fs-display: clamp(34px, 3.6vw, 52px);
+  --lh-display: 1;
+  --ls-display: -0.045em;
+  --fs-h2: clamp(24px, 2vw, 28px);
+  --lh-h2: 1.1;
+  --ls-h2: -0.03em;
+  --fs-h3: 19px;
+  --lh-h3: 1.25;
+  --ls-h3: -0.015em;
+  --fs-lead: clamp(17px, 1.2vw, 19px);
+  --lh-lead: 1.5;
+  --fs-body: 16px;
+  --lh-body: 1.5;
+  --fs-ui: 15px;
+  --lh-ui: 1.5;
+  --fs-small: 14px;
+  --lh-small: 1.5;
+  --fs-xs: 13px;
+  --lh-xs: 1.6;
+  --fs-label: 12px;
+  --lh-label: 16px;
+  --ls-label: 0.06em;
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+  --s-7: 48px;
+  --s-8: 64px;
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-pill: 9999px;
+  --fast: 120ms;
+  --base: 200ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121212;
+    --bg-muted: #1b1b1b;
+    --bg-elevated: #232323;
+    --rule: #2e2e2e;
+    --border-accented: #737373;
+    --text-highlighted: #ffffff;
+    --text: #e5e5e5;
+    --text-muted: #a3a3a3;
+    --primary: #ffffff;
+    --on-primary: #171717;
+    --layer-2: #a3a3a3;
+    --layer-3: #525252;
+    --layer-4: #3a3a3a;
+    --dot: rgba(255, 255, 255, 0.1);
+    --head-bg: rgba(18, 18, 18, 0.88);
+    color-scheme: dark;
+  }
+}
+
+/* ---------- Fonts, self-hosted (SIL Open Font License, /fonts/OFL.txt) ---------- */
+@font-face {
+  font-family: "Geist";
+  src: url("/fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/fonts/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ---------- Base ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1, h2, h3, h4, p, ul, ol, figure, pre, dl, dd {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+code, pre {
+  font-family: var(--font-mono);
+}
+
+code {
+  font-size: 0.875em;
+  background: var(--bg-elevated);
+  border: 1px solid var(--rule);
+  padding: 0.1em 0.4em;
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+
+pre {
+  background: var(--bg-elevated);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: var(--s-4);
+  overflow-x: auto;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  margin-top: var(--s-3);
+}
+
+[id] {
+  scroll-margin-top: 88px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------- Layout ---------- */
+.wrap {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding-inline: var(--s-4);
+}
+
+main.wrap {
+  padding-block: var(--s-6) var(--s-8);
+}
+
+@media (min-width: 768px) {
+  .wrap {
+    padding-inline: var(--s-6);
+  }
+}
+
+.skip {
+  position: absolute;
+  left: 16px;
+  top: -60px;
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--radius-pill);
+  background: var(--primary);
+  color: var(--on-primary);
+  z-index: 20;
+  text-decoration: none;
+}
+
+.skip:focus {
+  top: 12px;
+}
+
+/* ---------- Header ---------- */
+header.site {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--head-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--rule);
+}
+
+header.site .wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 64px;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--text-highlighted);
+  text-decoration: none;
+}
+
+nav.main {
+  display: none;
+  gap: var(--s-1);
+  margin-left: var(--s-4);
+}
+
+nav.main a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--s-4);
+  border-radius: var(--radius-pill);
+  color: var(--text);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+nav.main a:hover {
+  color: var(--text-highlighted);
+  background: var(--bg-elevated);
+}
+
+.tools {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 44px;
+  padding: 0 var(--s-4);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-accented);
+  color: var(--text-highlighted);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  text-decoration: none;
+  transition: background var(--fast) var(--ease);
+}
+
+.btn-ghost:hover {
+  background: var(--bg-elevated);
+}
+
+@media (min-width: 720px) {
+  nav.main {
+    display: flex;
+  }
+}
+
+/* ---------- Type ---------- */
+.eyebrow {
+  font: 500 var(--fs-label) / var(--lh-label) var(--font-mono);
+  letter-spacing: var(--ls-label);
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: var(--s-3);
+}
+
+h1.display {
+  font-size: var(--fs-display);
+  line-height: var(--lh-display);
+  letter-spacing: var(--ls-display);
+  font-weight: 600;
+  color: var(--text-highlighted);
+  max-width: 16ch;
+  text-wrap: balance;
+  margin-bottom: var(--s-4);
+}
+
+h1.page-title {
+  font-size: clamp(28px, 2.8vw, 38px);
+  line-height: 1.05;
+  letter-spacing: var(--ls-h2);
+  font-weight: 600;
+  color: var(--text-highlighted);
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--s-3);
+}
+
+.lede {
+  font-size: var(--fs-lead);
+  line-height: var(--lh-lead);
+  color: var(--text);
+  max-width: 52ch;
+  text-wrap: pretty;
+}
+
+.meta {
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  margin-top: var(--s-4);
+}
+
+.back {
+  margin-bottom: var(--s-5);
+  font-size: var(--fs-small);
+}
+
+.back a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.back a:hover {
+  color: var(--text-highlighted);
+}
+
+/* ---------- Sections ---------- */
+section {
+  margin-top: var(--s-8);
+}
+
+.hero {
+  margin-top: 0;
+  padding-block: var(--s-6) var(--s-7);
+  border-bottom: 1px solid var(--rule);
+}
+
+/* The dot grid, the brand's second motif, behind the listing's hero. */
+.dots {
+  background-image: radial-gradient(var(--dot) 1px, transparent 1.6px);
+  background-size: 32px 32px;
+}
+
+h2 {
+  font-size: var(--fs-h2);
+  line-height: var(--lh-h2);
+  letter-spacing: var(--ls-h2);
+  font-weight: 600;
+  color: var(--text-highlighted);
+  text-wrap: balance;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding-bottom: var(--s-3);
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: var(--s-5);
+}
+
+h2 .count {
+  font: 500 var(--fs-label) / var(--lh-label) var(--font-mono);
+  letter-spacing: var(--ls-label);
+  color: var(--text-muted);
+}
+
+h3 {
+  font-size: var(--fs-h3);
+  line-height: var(--lh-h3);
+  letter-spacing: var(--ls-h3);
+  font-weight: 600;
+  color: var(--text-highlighted);
+}
+
+p a, li a, dd a {
+  color: var(--text-highlighted);
+  text-underline-offset: 3px;
+}
+
+/* ---------- Cards ---------- */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--s-4);
+}
+
+.card {
+  display: grid;
+  gap: var(--s-2);
+  align-content: start;
+  padding: var(--s-5);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  text-decoration: none;
+  min-width: 0;
+  transition: border-color var(--fast) var(--ease);
+}
+
+a.card:hover {
+  border-color: var(--border-accented);
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.card p {
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  color: var(--text);
+}
+
+.card p.meta {
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--text-muted);
+  margin-top: var(--s-1);
+}
+
+/* ---------- Badges: mono uppercase pills ---------- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 var(--s-3);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-accented);
+  font: 500 var(--fs-label) / var(--lh-label) var(--font-mono);
+  letter-spacing: var(--ls-label);
+  text-transform: uppercase;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.badge.solid {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+
+/* ---------- Facts and params ---------- */
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--s-4) var(--s-6);
+  margin-top: var(--s-6);
+  padding: var(--s-5);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--bg-muted);
+}
+
+dt {
+  font: 500 var(--fs-label) / var(--lh-label) var(--font-mono);
+  letter-spacing: var(--ls-label);
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: var(--s-1);
+}
+
+dd {
+  margin: 0;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  color: var(--text-highlighted);
+  overflow-wrap: anywhere;
+}
+
+.params {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--s-3) var(--s-5);
+  margin-top: var(--s-3);
+}
+
+/* ---------- Capability panels ---------- */
+.cap {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: var(--s-5);
+  margin-bottom: var(--s-4);
+  background: var(--bg);
+}
+
+.cap h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--s-3);
+}
+
+.cap .eyebrow {
+  margin-bottom: var(--s-2);
+}
+
+/* ---------- Lists ---------- */
+/* Mono entries with rules between them: capability lines, uses, bundled deps. */
+.lines {
+  list-style: none;
+  padding: 0;
+  margin: var(--s-3) 0 0;
+  display: grid;
+}
+
+.lines li {
+  padding: var(--s-2) 0;
+  border-top: 1px solid var(--rule);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.lines li:last-child {
+  border-bottom: 1px solid var(--rule);
+}
+
+/* Plain entries with a code path and a description: the machine paths. */
+.paths {
+  list-style: none;
+  padding: 0;
+  margin: var(--s-3) 0 0;
+  display: grid;
+}
+
+.paths li {
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--rule);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.paths li:last-child {
+  border-bottom: 1px solid var(--rule);
+}
+
+/* Plain link lists: presets using a module. */
+.links {
+  list-style: none;
+  padding: 0;
+  margin: var(--s-3) 0 0;
+  display: grid;
+}
+
+.links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--text-highlighted);
+  font-weight: 500;
+  text-underline-offset: 4px;
+}
+
+details {
+  margin-top: var(--s-3);
+}
+
+details summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--text-highlighted);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+
+/* ---------- Table ---------- */
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin-top: var(--s-3);
+}
+
+th {
+  text-align: left;
+  padding: var(--s-2) var(--s-3);
+  border-bottom: 1px solid var(--rule);
+  font: 500 var(--fs-label) / var(--lh-label) var(--font-mono);
+  letter-spacing: var(--ls-label);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+td {
+  padding: var(--s-3);
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  color: var(--text);
+}
+
+/* ---------- Footer ---------- */
+footer.site {
+  border-top: 1px solid var(--rule);
+  padding-block: var(--s-7) var(--s-6);
+  margin-top: var(--s-8);
+}
+
+.brand-foot {
+  display: grid;
+  gap: var(--s-3);
+  justify-items: start;
+  margin-bottom: var(--s-6);
+}
+
+.brand-foot p {
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+  max-width: 60ch;
+}
+
+.legal {
+  padding-top: var(--s-5);
+  border-top: 1px solid var(--rule);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--text-muted);
+  max-width: 96ch;
+}

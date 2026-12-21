@@ -1,0 +1,104 @@
+---
+import Base from '../../layouts/Base.astro';
+import { catalogue, presetsUsing, humanize, formatValue, type ModuleInfo } from '../../data';
+
+export function getStaticPaths() {
+  return catalogue.modules.map((m) => ({
+    params: { name: m.name },
+    props: { module: m },
+  }));
+}
+
+interface Props {
+  module: ModuleInfo;
+}
+
+const { module: m } = Astro.props;
+const presets = presetsUsing(m.name);
+const capabilities = Object.entries(m.capabilities);
+const adminPlaces = Object.entries(m.adminPlaces);
+---
+
+<Base title={m.name} description={m.description}>
+  <p class="back"><a href="/">← All modules</a></p>
+
+  <header>
+    <h1 class="page-title">{m.name} <span class="badge solid">{m.version}</span></h1>
+    <p class="lede">{m.description}</p>
+  </header>
+
+  <dl class="facts">
+    <div><dt>Version</dt><dd>{m.version}</dd></div>
+    <div><dt>SHADE range</dt><dd><code>{m.shade}</code></dd></div>
+    <div><dt>Signer</dt><dd>{m.signer}</dd></div>
+    <div><dt>SHA-256</dt><dd><code>{m.sha256}</code></dd></div>
+    <div><dt>Package file</dt><dd><a href={`/${m.file}`}>{m.file}</a></dd></div>
+  </dl>
+
+  <section>
+    <h2>Capabilities</h2>
+    {capabilities.map(([key, cap]) => (
+      <section class="cap">
+        <h3>
+          {humanize(key)}
+          <span class={cap.need === 'required' ? 'badge solid' : 'badge'}>{cap.need}</span>
+        </h3>
+        {Object.keys(cap.params ?? {}).length > 0 && (
+          <dl class="params">
+            {Object.entries(cap.params).map(([k, v]) => (
+              <div><dt>{humanize(k)}</dt><dd>{formatValue(v)}</dd></div>
+            ))}
+          </dl>
+        )}
+        {cap.lines.length > 0 && (
+          cap.lines.length > 12 ? (
+            <details>
+              <summary>{cap.lines.length} entries</summary>
+              <ul class="lines">{cap.lines.map((line) => <li>{line}</li>)}</ul>
+            </details>
+          ) : (
+            <ul class="lines">{cap.lines.map((line) => <li>{line}</li>)}</ul>
+          )
+        )}
+      </section>
+    ))}
+  </section>
+
+  {m.uses.length > 0 && (
+    <section>
+      <h2>Uses</h2>
+      <ul class="lines">{m.uses.map((u) => <li>{u}</li>)}</ul>
+    </section>
+  )}
+
+  {m.bundled.length > 0 && (
+    <section>
+      <h2>Bundled dependencies</h2>
+      <ul class="lines">{m.bundled.map((b) => <li>{b}</li>)}</ul>
+    </section>
+  )}
+
+  {adminPlaces.length > 0 && (
+    <section>
+      <h2>Admin places</h2>
+      <dl class="params">
+        {adminPlaces.map(([k, v]) => (
+          <div><dt>{humanize(k)}</dt><dd>{formatValue(v)}</dd></div>
+        ))}
+      </dl>
+    </section>
+  )}
+
+  <section>
+    <h2>Included in presets</h2>
+    {presets.length === 0 ? (
+      <p>No preset includes this module.</p>
+    ) : (
+      <ul class="links">
+        {presets.map((p) => (
+          <li><a href={`/presets/${p.name}/`}>{p.title.en ?? p.name}</a></li>
+        ))}
+      </ul>
+    )}
+  </section>
+</Base>

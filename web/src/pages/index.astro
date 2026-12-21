@@ -1,0 +1,93 @@
+---
+import Base from '../layouts/Base.astro';
+import { catalogue } from '../data';
+
+const { index, revocations, modules, presets } = catalogue;
+const revokedKeys = revocations.keys ?? [];
+const revokedPackages = revocations.packages ?? [];
+---
+
+<Base title="Module catalogue">
+  <section class="hero dots">
+    <p class="eyebrow">The official catalogue</p>
+    <h1 class="display">The module catalogue</h1>
+    <p class="lede">
+      The signed packages and presets a SHADE instance installs. Every file is signed with the
+      release key and checked by SHA-256 against the index before an instance touches it.
+    </p>
+    <p class="meta">
+      Sequence {index.sequence} · {index.date} · signed by key <code>{index.signature.key}</code> ·
+      <a href="/index.json">index.json</a> · <a href="/revocations.json">revocations.json</a>
+    </p>
+  </section>
+
+  <section id="modules">
+    <h2>Modules <span class="count">{modules.length}</span></h2>
+    <div class="grid">
+      {modules.map((m) => (
+        <a class="card" href={`/modules/${m.name}/`}>
+          <div class="card-head">
+            <h3>{m.name}</h3>
+            <span class="badge">{m.version}</span>
+          </div>
+          <p>{m.description}</p>
+          <p class="meta">SHADE {m.shade} · signer {m.signer}</p>
+        </a>
+      ))}
+    </div>
+  </section>
+
+  <section id="presets">
+    <h2>Presets <span class="count">{presets.length}</span></h2>
+    <div class="grid">
+      {presets.map((p) => (
+        <a class="card" href={`/presets/${p.name}/`}>
+          <div class="card-head">
+            <h3>{p.title.en ?? p.name}</h3>
+            {p.sample && <span class="badge">sample content</span>}
+          </div>
+          <p>{p.description.en ?? ''}</p>
+          <p class="meta">
+            {Object.keys(p.packages).length} modules · language {p.language}
+          </p>
+        </a>
+      ))}
+    </div>
+  </section>
+
+  <section id="revocations">
+    <h2>Revocations</h2>
+    {revokedKeys.length === 0 && revokedPackages.length === 0 ? (
+      <p>No revoked keys or packages.</p>
+    ) : (
+      <>
+        {revokedKeys.length > 0 && (
+          <>
+            <h3>Revoked keys</h3>
+            <ul class="lines">{revokedKeys.map((k: unknown) => <li>{String(k)}</li>)}</ul>
+          </>
+        )}
+        {revokedPackages.length > 0 && (
+          <>
+            <h3>Revoked packages</h3>
+            <ul class="lines">{revokedPackages.map((p: unknown) => <li>{String(p)}</li>)}</ul>
+          </>
+        )}
+      </>
+    )}
+  </section>
+
+  <section id="machines">
+    <h2>For machines</h2>
+    <p>
+      Instances fetch the signed files at these fixed paths and verify them before installing
+      anything. A mirror that serves the same bytes at the same paths can stand in for this site.
+    </p>
+    <ul class="paths">
+      <li><a href="/index.json"><code>/index.json</code></a> — the signed index, the data source of this page</li>
+      <li><a href="/revocations.json"><code>/revocations.json</code></a> — the signed revocation list</li>
+      <li><code>/packages/&lt;name&gt;-&lt;version&gt;.shade-module.json</code> — one signed package per file</li>
+      <li><code>/presets/&lt;name&gt;.json</code> — one signed preset manifest per file</li>
+    </ul>
+  </section>
+</Base>

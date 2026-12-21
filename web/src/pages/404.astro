@@ -1,0 +1,13 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Not found">
+  <h1 class="page-title">Page not found</h1>
+  <p>That path does not exist. <a href="/">Back to the catalogue</a>.</p>
+  <p class="meta">
+    Looking for a machine file? Instances fetch <code>/index.json</code>,
+    <code>/revocations.json</code>, <code>/packages/…</code> and <code>/presets/….json</code> at
+    their exact paths.
+  </p>
+</Base>

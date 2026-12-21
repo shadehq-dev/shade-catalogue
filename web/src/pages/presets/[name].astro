@@ -1,0 +1,71 @@
+---
+import Base from '../../layouts/Base.astro';
+import { catalogue, type PresetInfo } from '../../data';
+
+export function getStaticPaths() {
+  return catalogue.presets.map((p) => ({
+    params: { name: p.name },
+    props: { preset: p },
+  }));
+}
+
+interface Props {
+  preset: PresetInfo;
+}
+
+const { preset: p } = Astro.props;
+const moduleNames = new Set(catalogue.modules.map((m) => m.name));
+const locales = [...new Set([...Object.keys(p.title), ...Object.keys(p.description)])];
+const hasSettings = Object.keys(p.settings).length > 0;
+---
+
+<Base title={p.title.en ?? p.name} description={p.description.en ?? ''}>
+  <p class="back"><a href="/">← All presets</a></p>
+
+  <header>
+    <h1 class="page-title">
+      {p.title.en ?? p.name}
+      {p.sample && <span class="badge">sample content</span>}
+    </h1>
+  </header>
+
+  {locales.map((locale) => (
+    <section class="cap">
+      <p class="eyebrow">{locale}</p>
+      {p.title[locale] && <h3>{p.title[locale]}</h3>}
+      {p.description[locale] && <p>{p.description[locale]}</p>}
+    </section>
+  ))}
+
+  <dl class="facts">
+    <div><dt>Language</dt><dd>{p.language}</dd></div>
+    <div><dt>Sample content</dt><dd>{p.sample ? 'yes' : 'no'}</dd></div>
+    <div><dt>Manifest</dt><dd><a href={`/${p.file}`}>{p.file}</a></dd></div>
+  </dl>
+
+  <section>
+    <h2>Packages</h2>
+    <table>
+      <thead>
+        <tr><th>Module</th><th>Version range</th></tr>
+      </thead>
+      <tbody>
+        {Object.entries(p.packages).map(([name, range]) => (
+          <tr>
+            <td>
+              {moduleNames.has(name) ? <a href={`/modules/${name}/`}>{name}</a> : name}
+            </td>
+            <td><code>{range}</code></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </section>
+
+  {hasSettings && (
+    <section>
+      <h2>Default settings</h2>
+      <pre>{JSON.stringify(p.settings, null, 2)}</pre>
+    </section>
+  )}
+</Base>
