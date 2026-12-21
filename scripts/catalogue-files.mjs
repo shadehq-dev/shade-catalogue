@@ -15,6 +15,7 @@ export const PROJECT_ENTRIES = new Set([
   'astro.config.mjs',
   'tsconfig.json',
   'vitest.config.ts',
+  'wrangler.jsonc',
   'README.md',
   'Caddyfile',
   'Dockerfile',

@@ -57,36 +57,37 @@ pnpm test        # vitest: catalogue integrity (the index's canonical-JSON hashe
 All commands run from the repo root. Set `CATALOGUE_ROOT` to point the build at a different
 catalogue root explicitly.
 
-## Deploy (Cloudflare Pages)
+## Deploy (Cloudflare)
 
-The repo root is a standard Astro project, so Pages auto-detects everything — no custom
-build command, no root directory setting:
+The official site runs on Cloudflare as a Worker serving static assets — in the unified
+Workers & Pages dashboard that is one project type. `wrangler.jsonc` at the root configures
+it: `assets.directory` points at `dist/`, `not_found_handling` serves our `404.html`, and
+the file's presence stops wrangler's auto-config from running `astro add cloudflare` — that
+adapter would break the build, because it prerenders through a worker that cannot see the
+machine files (assemble copies them into `dist/` only after `astro build`).
+
+Dashboard settings:
 
 | Setting | Value |
 | --- | --- |
-| Framework preset | Astro (auto-detected) |
-| Build command | auto — runs the `build` script in `package.json` (`astro build` + the assemble step) |
-| Publish directory | `dist` |
-| Node version | env var `NODE_VERSION=26` (see `engines` in `package.json`) |
+| Build command | `pnpm run build` (auto-detected; `astro build` + the assemble step) |
+| Deploy command | `pnpm wrangler deploy` (wrangler pinned in devDependencies; `npx wrangler deploy` also works and prefers the local pin) |
+| Output directory | `dist` (auto-detected) |
+| Node version | env var `NODE_VERSION=26` (the build also passes on Node 24) |
 
-Pages detects pnpm from `pnpm-lock.yaml` and installs with it. The publish directory then
-contains the frontend **and** byte-identical copies of the machine files, plus `_headers`
-(cache and security policy), `robots.txt`, `llms.txt`, `.well-known/security.txt` and the
-sitemap.
+`pnpm install --frozen-lockfile` runs automatically before the build, with pnpm pinned via
+`packageManager`. The publish directory contains the frontend **and** byte-identical copies
+of the machine files, plus `_headers` (cache and security policy — honored by Workers static
+assets), `robots.txt`, `llms.txt`, `.well-known/security.txt` and the sitemap.
 
-If auto-detection ever picks something odd (an npm-flavored build command, say — the script
-is package-manager agnostic, so it still works), the explicit fallback is
-`npx --yes pnpm@12.18.0 install --frozen-lockfile && npx --yes pnpm@12.18.0 run build`
-with publish directory `dist`.
+On the first deploy, verify `/` serves the listing, `/index.json` serves the signed bytes
+(compare its SHA-256 with the repo's), and `curl -I` shows the `_headers` cache and security
+headers applied.
 
-On the first deploy, verify `/` serves the listing and `/index.json` serves the signed
-bytes; if everything 404s, the publish directory is wrong.
-
-After the first deploy: add the custom domain `catalogue.shadehq.dev` in the Pages project,
-point the DNS record at the project's `*.pages.dev` name (the zone is already on Cloudflare),
-verify the machine paths serve byte-identical files (`/index.json`, `/packages/…`,
-`/presets/website.json`), and only then retire the Coolify resource. Instances keep using
-the same URL — they verify signatures, not the host.
+After the first deploy: attach the custom domain `catalogue.shadehq.dev` to the Worker (the
+zone is already on Cloudflare), verify the machine paths serve byte-identical files
+(`/index.json`, `/packages/…`, `/presets/website.json`), and only then retire the Coolify
+resource. Instances keep using the same URL — they verify signatures, not the host.
 
 Cache policy (`public/_headers`): `index.json`, `revocations.json` and `presets/*.json`
 change in place at the same path, so they are `no-cache`; `packages/*` carries its version in

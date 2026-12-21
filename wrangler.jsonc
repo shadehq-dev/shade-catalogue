@@ -1,0 +1,17 @@
+{
+  // Deploys dist/ as static assets — no Worker code and no Astro adapter.
+  // The dashboard's build command (pnpm run build) produces dist/ first; this
+  // file makes `wrangler deploy` publish it as-is. Its presence also stops
+  // wrangler's auto-config from running `astro add cloudflare`, whose adapter
+  // would break the build: it prerenders through a worker that cannot see the
+  // machine files, which assemble copies into dist/ only after astro build.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "shade-catalogue",
+  "compatibility_date": "2026-01-01",
+  "assets": {
+    "directory": "./dist",
+    // Serve our 404.html for unknown paths.
+    "not_found_handling": "404-page"
+    // _headers and _redirects in dist/ are honored by Workers static assets.
+  }
+}

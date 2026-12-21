@@ -15,4 +15,5 @@ pnpm-lock.yaml
 astro.config.mjs
 tsconfig.json
 vitest.config.ts
+wrangler.jsonc
 README.md
