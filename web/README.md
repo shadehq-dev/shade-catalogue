@@ -44,19 +44,36 @@ The build reads the catalogue from the repo root (one level up); run it from `we
 ## Deploy (Cloudflare Pages)
 
 The official site is a Cloudflare Pages project connected to this repo, building on every
-push. Project settings in the Pages dashboard:
+push. `web/` is a standard Astro project, so Pages' **Root directory** setting does the work:
+set it to `web` and the rest is auto-detected.
+
+| Setting | Value |
+| --- | --- |
+| Root directory | `web` |
+| Framework preset | Astro (auto-detected) |
+| Build command | auto — runs the `build` script in `web/package.json` (`astro build` + the assemble step) |
+| Publish directory | `dist` (relative to the root directory, so `web/dist`) |
+| Node version | env var `NODE_VERSION=26` (see `engines` in `web/package.json`) |
+
+Pages detects pnpm from `web/pnpm-lock.yaml` and installs with it. The build runs from
+`web/`; the assemble step reads the machine files one level up, which works because Pages
+clones the whole repo — the root directory only sets the working directory, not the clone.
+The publish directory then contains the frontend **and** byte-identical copies of the machine
+files, plus `_headers` (cache and security policy), `robots.txt`, `llms.txt`,
+`.well-known/security.txt` and the sitemap.
+
+If auto-detection ever picks something odd (an npm-flavored build command, say — the script
+is package-manager agnostic, so it still works), or you prefer everything explicit, the
+fallback with Root directory **unset** is:
 
 | Setting | Value |
 | --- | --- |
 | Build command | `cd web && npx --yes pnpm@12.18.0 install --frozen-lockfile && npx --yes pnpm@12.18.0 run build` |
 | Publish directory | `web/dist` |
-| Node version | `26` (env var `NODE_VERSION`, see `engines` in `package.json`) |
-| Root directory | leave **unset** — the build needs the repo root, where the machine files live |
 
-The build command pins pnpm through `npx` (the version named in `packageManager`), so it does
-not depend on which pnpm the Pages build image happens to carry. `web/dist` then contains the
-frontend **and** byte-identical copies of the machine files, plus `_headers` (cache and
-security policy), `robots.txt`, `llms.txt`, `.well-known/security.txt` and the sitemap.
+On the first deploy, verify `/` serves the listing and `/index.json` serves the signed bytes;
+if everything 404s, the publish directory is wrong — it is relative to the Root directory
+(`dist` with Root directory `web`, `web/dist` without).
 
 After the first deploy: add the custom domain `catalogue.shadehq.dev` in the Pages project,
 point the DNS record at the project's `*.pages.dev` name (the zone is already on Cloudflare),
