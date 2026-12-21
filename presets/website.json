@@ -1,5 +1,5 @@
 {
-  "format": 1,
+  "format": 2,
   "name": "website",
   "title": {
     "en": "Website",
@@ -20,6 +20,6 @@
   "kind": "preset",
   "signature": {
     "key": "main",
-    "value": "EOhRrZklR/4X892saKC8rg5PiRALAJ8iUYZqRuMU+djQ4oq0vw2P3FpHtumvl672WsJ3wXIJjn8jZzO3mup2Dg=="
+    "value": "Zva2ERN4QQnwkDXmdUmFhTM3EdoSwQmrFIfNCKthpzSyBuRyzbb1bQouhoZ1fVqnJL4ur4DGanyAAcP1c++oDw=="
   }
 }
