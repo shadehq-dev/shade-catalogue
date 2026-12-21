@@ -2,21 +2,46 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { canonicalJson } from '../src/canonical-json';
 import { catalogue, parseRouteLine, revocationsFor } from '../src/data';
 
 // Run from web/ (pnpm test), so the repo root — the catalogue — is one level up,
 // the same relative root src/data.ts reads.
 const root = path.resolve(process.cwd(), '..');
-const sha256 = (file: string) =>
-  crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+
+// The index's SHA-256 entries are hashes of the file's canonical JSON, not of
+// its raw bytes — the same hash an instance computes in checkIndexedPackage
+// (shade/shade/kernel/modules/signing.ts: packageHash).
+const hashFile = (file: string) =>
+  crypto
+    .createHash('sha256')
+    .update(canonicalJson(JSON.parse(fs.readFileSync(file, 'utf8'))), 'utf8')
+    .digest('hex');
+
+describe('canonicalJson', () => {
+  it('sorts keys by code unit at every level and drops undefined members', () => {
+    expect(canonicalJson({ b: 1, a: { d: undefined, c: 2 } })).toBe('{"a":{"c":2},"b":1}');
+    expect(canonicalJson([{ z: 1, a: 2 }, null, 'x'])).toBe('[{"a":2,"z":1},null,"x"]');
+  });
+});
 
 describe('the signed catalogue', () => {
-  it('names package files that exist and match their index hash', () => {
+  it('names package files whose canonical JSON hash matches the index', () => {
     expect(catalogue.index.packages.length).toBeGreaterThan(0);
     for (const entry of catalogue.index.packages) {
       const file = path.join(root, entry.file);
       expect(fs.existsSync(file), entry.file).toBe(true);
-      expect(sha256(file), entry.file).toBe(entry.sha256);
+      expect(hashFile(file), entry.file).toBe(entry.sha256);
+    }
+  });
+
+  it('names preset files whose canonical JSON hash matches the index', () => {
+    const entries = catalogue.index.presets ?? catalogue.index.flavours ?? [];
+    expect(entries.length).toBeGreaterThan(0);
+    for (const entry of entries) {
+      const file = path.join(root, entry.file);
+      expect(fs.existsSync(file), entry.file).toBe(true);
+      expect(hashFile(file), entry.file).toBe(entry.sha256);
     }
   });
 

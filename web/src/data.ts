@@ -31,7 +31,8 @@ export interface ModuleInfo extends IndexEntry {
   capabilities: Record<string, Capability>;
   uses: string[];
   bundled: string[];
-  adminPlaces: Record<string, unknown>;
+  /** Format 2 name; format 1 files called the same thing `adminPlaces`. */
+  dashPlaces: Record<string, unknown>;
 }
 
 export interface PresetInfo {
@@ -62,32 +63,39 @@ const modules: ModuleInfo[] = (index.packages as IndexEntry[]).map((entry) => {
     capabilities: pkg.capabilities ?? {},
     uses: pkg.uses ?? [],
     bundled: pkg.bundled ?? [],
-    adminPlaces: pkg.adminPlaces ?? {},
+    dashPlaces: pkg.dashPlaces ?? pkg.adminPlaces ?? {},
   };
 });
 
-// Presets are read from the presets/ directory: what is actually served.
-// (The signed index still names them under flavours/ — see the repo README.)
+// Presets: the signed index names them (format 2 calls the list `presets`;
+// format 1 called it `flavours`). Fall back to scanning presets/ when the index
+// names none, so an older index still builds.
 const presetsDir = path.join(root, 'presets');
-const presets: PresetInfo[] = fs.existsSync(presetsDir)
-  ? fs
-      .readdirSync(presetsDir)
-      .filter((f) => f.endsWith('.json'))
-      .sort()
-      .map((f) => {
-        const p = readJson(`presets/${f}`);
-        return {
-          name: p.name,
-          file: `presets/${f}`,
-          title: p.title ?? {},
-          description: p.description ?? {},
-          language: p.language ?? '',
-          packages: p.packages ?? {},
-          settings: p.settings ?? {},
-          sample: p.sample ?? false,
-        };
-      })
-  : [];
+const presetEntries: { name: string; file: string }[] =
+  Array.isArray(index.presets) && index.presets.length > 0
+    ? index.presets
+    : Array.isArray(index.flavours) && index.flavours.length > 0
+      ? index.flavours
+      : fs.existsSync(presetsDir)
+        ? fs
+            .readdirSync(presetsDir)
+            .filter((f) => f.endsWith('.json'))
+            .sort()
+            .map((f) => ({ name: '', file: `presets/${f}` }))
+        : [];
+const presets: PresetInfo[] = presetEntries.map((entry) => {
+  const p = readJson(entry.file);
+  return {
+    name: p.name ?? entry.name,
+    file: entry.file,
+    title: p.title ?? {},
+    description: p.description ?? {},
+    language: p.language ?? '',
+    packages: p.packages ?? {},
+    settings: p.settings ?? {},
+    sample: p.sample ?? false,
+  };
+});
 
 export const catalogue = { index, revocations, modules, presets };
 
@@ -141,6 +149,7 @@ const LABELS: Record<string, string> = {
   subscribe: 'Event subscriptions',
   personalData: 'Personal data',
   allowedSources: 'Allowed sources',
+  dashPlaces: 'Dash places',
   adminPlaces: 'Admin places',
   fromSettings: 'From settings',
 };

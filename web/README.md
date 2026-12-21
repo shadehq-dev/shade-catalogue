@@ -34,8 +34,8 @@ pnpm dev         # http://localhost:4321 — also serves the machine files (/ind
 pnpm build       # astro build + assemble into web/dist (the publish directory)
 pnpm preview     # serves web/dist: the exact published output, machine files included
 pnpm check       # astro check: types across the pages and src/
-pnpm test        # vitest: catalogue integrity (index hashes vs the actual files),
-                 # the route-line parser, revocation matching
+pnpm test        # vitest: catalogue integrity (the index's canonical-JSON hashes vs
+                 # the files, as instances verify them), the route parser, revocations
 ```
 
 The build reads the catalogue from the repo root (one level up); run it from `web/`, or set

@@ -18,7 +18,7 @@ const { module: m } = Astro.props;
 const presets = presetsUsing(m.name);
 const revoked = revocationsFor(m.name);
 const capabilities = Object.entries(m.capabilities);
-const adminPlaces = Object.entries(m.adminPlaces);
+const dashPlaces = Object.entries(m.dashPlaces);
 ---
 
 <Base title={m.name} description={m.description}>
@@ -98,11 +98,11 @@ const adminPlaces = Object.entries(m.adminPlaces);
     </section>
   )}
 
-  {adminPlaces.length > 0 && (
+  {dashPlaces.length > 0 && (
     <section>
-      <h2>Admin places</h2>
+      <h2>Dash places</h2>
       <dl class="params">
-        {adminPlaces.map(([k, v]) => (
+        {dashPlaces.map(([k, v]) => (
           <div><dt>{humanize(k)}</dt><dd>{formatValue(v)}</dd></div>
         ))}
       </dl>
