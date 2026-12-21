@@ -1,11 +1,19 @@
-# Cloudflare Pages headers. The security headers are repeated in every rule so
-# that any rule-matching order keeps them: under "most specific rule wins" each
-# block is self-contained, under "all matching rules apply" the repeated values
-# are identical and harmless. Same set as the main site's _headers, minus its
-# analytics entries — this site loads nothing third-party. The pages carry no
-# inline scripts or styles (build.inlineStylesheets is 'never'; the listing
-# filter is bundled to a file under /_astro/), so the CSP needs no hashes.
-# style-src-attr allows the logo SVG's inline display attribute, as on the main site.
+# Cloudflare Workers static assets honors _headers from the assets directory.
+# Verified live on catalogue.shadehq.dev: ALL matching rules apply and their
+# headers merge (same-name headers concatenate). This file is designed for
+# merge semantics:
+# - Security headers live ONLY on the catch-all, so every path gets them
+#   exactly once.
+# - Cache-Control lives ONLY in the specific rules below, which never overlap
+#   each other, so no path ever gets two concatenated Cache-Control values.
+#   The catch-all deliberately carries no Cache-Control.
+#
+# Cache policy: HTML and misc files revalidate; machine files that change in
+# place at the same path (index.json, revocations.json, presets/*.json) must
+# revalidate so instances see a newer sequence; versioned package files and
+# content-hashed assets cache immutable — they are hash-verified against the
+# signed index, so a stale copy fails verification rather than installing
+# wrong bytes; fonts cache for a day.
 
 /*
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
@@ -14,66 +22,59 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
   Cross-Origin-Opener-Policy: same-origin
+
+# HTML pages and misc files: revalidate.
+/
+  Cache-Control: public, max-age=0, must-revalidate
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+/modules/*
+  Cache-Control: public, max-age=0, must-revalidate
+/presets/*
+  Cache-Control: public, max-age=0, must-revalidate
+/404.html
+  Cache-Control: public, max-age=0, must-revalidate
+/sitemap.xml
+  Cache-Control: public, max-age=0, must-revalidate
+/robots.txt
+  Cache-Control: public, max-age=0, must-revalidate
+/llms.txt
+  Cache-Control: public, max-age=0, must-revalidate
+/.well-known/*
+  Cache-Control: public, max-age=0, must-revalidate
+/site.webmanifest
+  Cache-Control: public, max-age=0, must-revalidate
+/favicon.ico
+  Cache-Control: public, max-age=0, must-revalidate
+/favicon.svg
+  Cache-Control: public, max-age=0, must-revalidate
+/apple-touch-icon.png
+  Cache-Control: public, max-age=0, must-revalidate
+/icon-192.png
+  Cache-Control: public, max-age=0, must-revalidate
+/icon-512.png
+  Cache-Control: public, max-age=0, must-revalidate
+/shade-og-dark.png
+  Cache-Control: public, max-age=0, must-revalidate
+/shade-og-light.png
   Cache-Control: public, max-age=0, must-revalidate
 
-# Machine files that change in place at the same path must always revalidate:
-# instances poll them for a newer sequence.
+# Machine files that change in place at the same path: always revalidate, so
+# instances polling for a newer sequence never see a stale index or list.
+# (presets/*.json is covered by /presets/* above — revalidate-only either way.)
 /index.json
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
-  Strict-Transport-Security: max-age=31536000
-  X-Content-Type-Options: nosniff
-  Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
-  Cross-Origin-Opener-Policy: same-origin
   Cache-Control: no-cache
-
 /revocations.json
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
-  Strict-Transport-Security: max-age=31536000
-  X-Content-Type-Options: nosniff
-  Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
-  Cross-Origin-Opener-Policy: same-origin
   Cache-Control: no-cache
 
-/presets/*.json
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
-  Strict-Transport-Security: max-age=31536000
-  X-Content-Type-Options: nosniff
-  Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
-  Cross-Origin-Opener-Policy: same-origin
-  Cache-Control: no-cache
-
-# Package files carry their version in the filename and are verified by SHA-256
-# against the signed index, so long caching is safe: a stale copy fails
-# verification rather than installing wrong bytes.
+# Versioned package files: immutable (hash-verified against the signed index).
 /packages/*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
-  Strict-Transport-Security: max-age=31536000
-  X-Content-Type-Options: nosniff
-  Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
-  Cross-Origin-Opener-Policy: same-origin
   Cache-Control: public, max-age=31536000, immutable
 
 # Frontend assets with content-hashed filenames.
 /_astro/*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
-  Strict-Transport-Security: max-age=31536000
-  X-Content-Type-Options: nosniff
-  Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
-  Cross-Origin-Opener-Policy: same-origin
   Cache-Control: public, max-age=31536000, immutable
 
-# The self-hosted fonts (Geist, Geist Mono; SIL OFL, see /fonts/OFL.txt) and the
-# brand images (OG image, app icons).
+# The self-hosted fonts (Geist, Geist Mono; SIL OFL, see /fonts/OFL.txt).
 /fonts/*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
-  Strict-Transport-Security: max-age=31536000
-  X-Content-Type-Options: nosniff
-  Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
-  Cross-Origin-Opener-Policy: same-origin
   Cache-Control: public, max-age=86400

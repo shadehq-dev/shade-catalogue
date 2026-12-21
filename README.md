@@ -91,15 +91,18 @@ zone is already on Cloudflare), verify the machine paths serve byte-identical fi
 (`/index.json`, `/packages/…`, `/presets/website.json`), and only then retire the Coolify
 resource. Instances keep using the same URL — they verify signatures, not the host.
 
-Cache policy (`public/_headers`): `index.json`, `revocations.json` and `presets/*.json`
-change in place at the same path, so they are `no-cache`; `packages/*` carries its version in
-the filename and is hash-verified against the signed index, so it is cached immutable; HTML
-revalidates. The catch-all rule is revalidate-only, so no rule-matching order can make a
-machine file long-cacheable.
+Cache policy (`public/_headers`): Workers static assets merges all matching `_headers`
+rules (verified live on catalogue.shadehq.dev), so the file is designed for that — security
+headers sit only on the `/*` catch-all, and `Cache-Control` sits only in non-overlapping
+specific rules, so no path ever gets two concatenated values. `index.json` and
+`revocations.json` are `no-cache` and `presets/*` revalidates (machine files that change in
+place); `packages/*` and `/_astro/*` are immutable (versioned or content-hashed filenames,
+hash-verified against the signed index — a stale copy fails verification rather than
+installing wrong bytes); fonts cache for a day; HTML and misc files revalidate.
 
 Security headers (CSP, HSTS, `X-Content-Type-Options`, `Referrer-Policy`,
-`Permissions-Policy`, COOP — the same set as the main site, minus its analytics) are repeated
-in every `_headers` rule, so any rule-matching order keeps them. The pages carry no inline
+`Permissions-Policy`, COOP — the same set as the main site, minus its analytics) sit on the
+`/*` catch-all only and merge into every path exactly once. The pages carry no inline
 scripts or styles (`build.inlineStylesheets: 'never'` and `vite.build.assetsInlineLimit: 0`
 in `astro.config.mjs`; the listing filter is bundled to a file under `/_astro/`), so the CSP
 needs no hashes. `public/` also carries `llms.txt`, `.well-known/security.txt`,
