@@ -1,0 +1,8 @@
+# pnpm 12 refuses CI installs when dependencies with build scripts are not
+# explicitly allowed (ERR_PNPM_IGNORED_BUILDS). pnpm v11+ reads `allowBuilds`
+# here (the older onlyBuiltDependencies key is ignored). esbuild and workerd
+# (via wrangler) need their install scripts; nothing else does. Keep this
+# list minimal.
+allowBuilds:
+  esbuild: true
+  workerd: true

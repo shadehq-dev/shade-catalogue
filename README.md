@@ -55,7 +55,9 @@ pnpm test        # vitest: catalogue integrity (the index's canonical-JSON hashe
 ```
 
 All commands run from the repo root. Set `CATALOGUE_ROOT` to point the build at a different
-catalogue root explicitly.
+catalogue root explicitly. `pnpm-workspace.yaml` allows the esbuild and workerd install
+scripts (`allowBuilds`, the pnpm v11+ mechanism) — without it, CI installs fail with
+ERR_PNPM_IGNORED_BUILDS now that wrangler pulls in workerd.
 
 ## Deploy (Cloudflare)
 

@@ -12,6 +12,7 @@
 export const PROJECT_ENTRIES = new Set([
   'package.json',
   'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
   'astro.config.mjs',
   'tsconfig.json',
   'vitest.config.ts',
