@@ -1,14 +1,14 @@
 {
   "format": 2,
   "kind": "index",
-  "sequence": 2,
-  "date": "2026-12-21",
+  "sequence": 3,
+  "date": "2026-12-22",
   "packages": [
     {
       "name": "website",
       "version": "0.1.0",
       "file": "packages/website-0.1.0.shade-module.json",
-      "sha256": "c521daa351102512f869841992a2346e74535bb2aed6f99474cb290eb85b3177",
+      "sha256": "3691b7e09fda2c6315d6aba992f14a89d248811e4b9888548deca268ddbd7870",
       "shade": "^0.1.0-next.0",
       "signer": "main"
     },
@@ -16,7 +16,7 @@
       "name": "forms",
       "version": "0.1.0",
       "file": "packages/forms-0.1.0.shade-module.json",
-      "sha256": "b60486d9ffbef802179d40d8a7f2fa77c2e62efc2aa3ee6a85143b50a4a2d6ba",
+      "sha256": "86951465288bb4c0eb6c612b382214fd8e6281f181d3241990a2dd6987b85f65",
       "shade": "^0.1.0-next.0",
       "signer": "main"
     },
@@ -24,7 +24,7 @@
       "name": "analytics",
       "version": "0.1.0",
       "file": "packages/analytics-0.1.0.shade-module.json",
-      "sha256": "eb406c463ad414a12373a6f97a478e88ad7d3c375ec696185a744687591d4402",
+      "sha256": "94a65c6d38384ba6774a7190e28a65716a6962c5bd0783858c6d7f354fc2f3e1",
       "shade": "^0.1.0-next.0",
       "signer": "main"
     },
@@ -32,7 +32,7 @@
       "name": "editorial",
       "version": "0.1.0",
       "file": "packages/editorial-0.1.0.shade-module.json",
-      "sha256": "337e0a126a1bb79c8f7b26551193b7698525e4cdf4c4b182de186321684c9343",
+      "sha256": "a8c6c05fa0c97be2e1c9cb181dea9f5ea0092a6b263d9f1498512a0dbb8940be",
       "shade": "^0.1.0-next.0",
       "signer": "main"
     },
@@ -40,7 +40,7 @@
       "name": "commerce",
       "version": "0.2.0",
       "file": "packages/commerce-0.2.0.shade-module.json",
-      "sha256": "2c0403fbfd338e1cece4e44fcd3487e980f9ec11b3acb20d8bc59772eaa87704",
+      "sha256": "64799aaec25583c196d0b3beb11bee5d27f58b74601ff8054925ed1c054439c2",
       "shade": "^0.1.0-next.0",
       "signer": "main"
     },
@@ -48,7 +48,7 @@
       "name": "payments",
       "version": "0.1.0",
       "file": "packages/payments-0.1.0.shade-module.json",
-      "sha256": "de0ebeea5bb285eff38cfba3745047c246ebb98dde6250fb7d8126ca1a28b9be",
+      "sha256": "6f8c903eef236df34e76a8fb07bfe3db40bc26169e0b78444655eb96036ca129",
       "shade": "^0.1.0-next.0",
       "signer": "main"
     },
@@ -56,7 +56,7 @@
       "name": "appointments",
       "version": "0.1.0",
       "file": "packages/appointments-0.1.0.shade-module.json",
-      "sha256": "3acfbc5e1334e9b6310812add6ca079e4de314c7ba414826658f4666e8614b9a",
+      "sha256": "40ca3cc68f7097bd743a5672296dcf9503f8ba5240e85c029c0ded0f63308b86",
       "shade": "^0.1.0-next.0",
       "signer": "main"
     },
@@ -64,7 +64,7 @@
       "name": "import",
       "version": "0.1.0",
       "file": "packages/import-0.1.0.shade-module.json",
-      "sha256": "e4d5f95101d2d49848840c04e75641637ed6bbca3a4c08f12f2b600d072c36c0",
+      "sha256": "834dc2be65e17a16bf8b977df0ce8aaa20189d3615f13fdf5a14ac34395daa83",
       "shade": "^0.1.0-next.0",
       "signer": "main"
     }
@@ -78,6 +78,6 @@
   ],
   "signature": {
     "key": "main",
-    "value": "zyIYwT42RRTKPVmmxpcijvzg5PWjzhDwedGAjcIHxUWAhkBexMpLiQxNNQu6KmacU45xZo9k4j1qWGw2By0GCw=="
+    "value": "JubykYoCqVMt6pvtG3RZQLI4lj5D5QznvdcHYdfbDbWVqDEkeGpzJYtIg3kb3+Wfy3Lco14ICViB/6QvbaxyCg=="
   }
 }
