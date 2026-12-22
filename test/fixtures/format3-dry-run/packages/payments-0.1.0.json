@@ -1,0 +1,45 @@
+{
+  "format": 3,
+  "name": "payments",
+  "version": "0.1.0",
+  "shade": "^0.1.0",
+  "description": "The payments module (dry-run mock package for frontend verification).",
+  "capabilities": {
+    "http": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "GET /payments (session)",
+        "POST /payments/run (token)"
+      ]
+    }
+  },
+  "uses": [
+    "content.read"
+  ],
+  "bundled": [
+    "esbuild@0.25.0"
+  ],
+  "dashPlaces": {
+    "widgets": [
+      "payments-widget"
+    ]
+  },
+  "files": [
+    {
+      "path": "module.mjs",
+      "hash": "27947f7fed692a3705422cb77b1162fdf7ade22ff1396c3ee84c254340c43860",
+      "size": 27
+    },
+    {
+      "path": "README.md",
+      "hash": "3b96f6aaf9c2d53b2334074f171b284f240f359abb525c616766a19b7fb0bf50",
+      "size": 11
+    }
+  ],
+  "kind": "package",
+  "signature": {
+    "key": "test",
+    "value": "gH1fAi9L5//xDC1iJEe+C7dAl8twvshcSddmtq9iHQjx5KDd5UOa5Xhr/bbM0Oi5blutDt1kog2UwH3wZm+dAQ=="
+  }
+}

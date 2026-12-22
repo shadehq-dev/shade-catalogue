@@ -1,0 +1,45 @@
+{
+  "format": 3,
+  "name": "import",
+  "version": "0.1.0",
+  "shade": "^0.1.0",
+  "description": "The import module (dry-run mock package for frontend verification).",
+  "capabilities": {
+    "http": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "GET /import (session)",
+        "POST /import/run (token)"
+      ]
+    }
+  },
+  "uses": [
+    "content.read"
+  ],
+  "bundled": [
+    "esbuild@0.25.0"
+  ],
+  "dashPlaces": {
+    "widgets": [
+      "import-widget"
+    ]
+  },
+  "files": [
+    {
+      "path": "module.mjs",
+      "hash": "d509a98e2aad1bc5263a7fdeef45e79b267b7382d66eb738ab5b44e55150a720",
+      "size": 25
+    },
+    {
+      "path": "README.md",
+      "hash": "a3220a9d2c1139bd20b27634ea817c7df77e8399d3b628ea8b41c4ed0c9d07eb",
+      "size": 9
+    }
+  ],
+  "kind": "package",
+  "signature": {
+    "key": "test",
+    "value": "WPN/De7z17vXDYQZdcdGJampzEATeigdU0TZk3v5E6VOsxCOOWS+oIfOfZtmuMciBlKrsMeYyDl4mTery4p1Dw=="
+  }
+}

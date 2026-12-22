@@ -1,0 +1,45 @@
+{
+  "format": 3,
+  "name": "website",
+  "version": "0.1.0",
+  "shade": "^0.1.0",
+  "description": "The website module (dry-run mock package for frontend verification).",
+  "capabilities": {
+    "http": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "GET /website (session)",
+        "POST /website/run (token)"
+      ]
+    }
+  },
+  "uses": [
+    "content.read"
+  ],
+  "bundled": [
+    "esbuild@0.25.0"
+  ],
+  "dashPlaces": {
+    "widgets": [
+      "website-widget"
+    ]
+  },
+  "files": [
+    {
+      "path": "module.mjs",
+      "hash": "98aac7feb58f1b29b06758db62730d00cb7b964199996d9550612163beede6e5",
+      "size": 26
+    },
+    {
+      "path": "README.md",
+      "hash": "10536c43b50485bd8cd49dbeca770495e58f086647cc2580f09097c2b283d5b9",
+      "size": 10
+    }
+  ],
+  "kind": "package",
+  "signature": {
+    "key": "test",
+    "value": "U6cthj9ZfCng10enMdZNEMCUxd57yxRzAy+DGvegifm/zUBHvIf8Qpn/ZWrJIhT8AqF1WvHChWb8OesPwn4SCw=="
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "format": 3,
+  "name": "nl",
+  "version": "0.1.0",
+  "shade": "^0.1.0",
+  "description": "The nl module (dry-run mock package for frontend verification).",
+  "capabilities": {
+    "http": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "GET /nl (session)",
+        "POST /nl/run (token)"
+      ]
+    }
+  },
+  "uses": [
+    "content.read"
+  ],
+  "bundled": [
+    "esbuild@0.25.0"
+  ],
+  "dashPlaces": {
+    "widgets": [
+      "nl-widget"
+    ]
+  },
+  "files": [
+    {
+      "path": "module.mjs",
+      "hash": "2d02842d6e5a35fae750ce68435b18928e0304f5f2a41c26fde89801d60b89b7",
+      "size": 21
+    },
+    {
+      "path": "README.md",
+      "hash": "5bd70b01a997d688b8ccb54114c80bb97f8a7dcd990eda5d912032fd74a9155c",
+      "size": 5
+    }
+  ],
+  "kind": "package",
+  "signature": {
+    "key": "test",
+    "value": "5JVSoaf84Pdz/Kz9mR/4uilGusosTJ2Pt6ObobooXmR4Xb7rltgeuS+BKb3gDCSYglP9aZy2D0nlkUA0/BV1Cw=="
+  }
+}

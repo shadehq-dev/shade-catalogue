@@ -1,0 +1,30 @@
+{
+  "kind": "preset",
+  "id": "website",
+  "sequence": 1,
+  "date": "2026-12-22",
+  "modules": [
+    {
+      "name": "website",
+      "version": "0.1.0",
+      "sha256": "daba81cdcdd0e54215ef3543f3acc2a7a83ad6698e16c5b3908f7e6473455c1d",
+      "requires": []
+    },
+    {
+      "name": "forms",
+      "version": "0.1.0",
+      "sha256": "3757500b83160e14e6c81485569d0a555154a07f8e8e9cb7dc1136546b22e771",
+      "requires": []
+    },
+    {
+      "name": "analytics",
+      "version": "0.1.0",
+      "sha256": "bf1096236f843966ea329b47c4a54c94506334129b60843fddb4031e3d671645",
+      "requires": []
+    }
+  ],
+  "signature": {
+    "key": "test",
+    "value": "74B/QKwuq9BOX/ciTrR1UdpQBTmYWkow+WL7UO1Ocu6foJ7nbaA/xOM0qZMWSdoE/b2KiUB432t1q7QXcUkLBA=="
+  }
+}

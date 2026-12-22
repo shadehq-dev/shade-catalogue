@@ -1,0 +1,112 @@
+{
+  "kind": "index",
+  "sequence": 1,
+  "date": "2026-12-22",
+  "packages": [
+    {
+      "name": "website",
+      "version": "0.1.0",
+      "sha256": "daba81cdcdd0e54215ef3543f3acc2a7a83ad6698e16c5b3908f7e6473455c1d",
+      "shade": "^0.1.0",
+      "signer": "test"
+    },
+    {
+      "name": "forms",
+      "version": "0.1.0",
+      "sha256": "3757500b83160e14e6c81485569d0a555154a07f8e8e9cb7dc1136546b22e771",
+      "shade": "^0.1.0",
+      "signer": "test"
+    },
+    {
+      "name": "analytics",
+      "version": "0.1.0",
+      "sha256": "bf1096236f843966ea329b47c4a54c94506334129b60843fddb4031e3d671645",
+      "shade": "^0.1.0",
+      "signer": "test"
+    },
+    {
+      "name": "editorial",
+      "version": "0.1.0",
+      "sha256": "a76b66072cdda0b421d5275cba0623f571f7c84ccc51bea7d2eea90d669f9081",
+      "shade": "^0.1.0",
+      "signer": "test"
+    },
+    {
+      "name": "commerce",
+      "version": "0.1.0",
+      "sha256": "c3447c9c8f76033919fca465e417d90eaeb1cd94da9df01ffee62aa5f005dd17",
+      "shade": "^0.1.0",
+      "signer": "test"
+    },
+    {
+      "name": "payments",
+      "version": "0.1.0",
+      "sha256": "6dfa5fa0ea547a496303a1d06068390f7ec36cccb825ed2b39082e20a8e621bb",
+      "shade": "^0.1.0",
+      "signer": "test"
+    },
+    {
+      "name": "appointments",
+      "version": "0.1.0",
+      "sha256": "5c57198285052db15ebac5965f9b4157bd42261cf858961544b0352b298c2fbf",
+      "shade": "^0.1.0",
+      "signer": "test"
+    },
+    {
+      "name": "import",
+      "version": "0.1.0",
+      "sha256": "b3c3765ab249764260f2299f410ab8ec0889a02b2c9f1f091124a40077de5e41",
+      "shade": "^0.1.0",
+      "signer": "test"
+    },
+    {
+      "name": "error-forwarding",
+      "version": "0.1.0",
+      "sha256": "e17cc1abf2aef3866a479e763bccceb1c618edaa4fe5c54c2d65777ccd84f97b",
+      "shade": "^0.1.0",
+      "signer": "test"
+    },
+    {
+      "name": "nl",
+      "version": "0.1.0",
+      "sha256": "b77b9e936b2f25087f4b2b4ad24448a50a79f7148b9b5428e6fc323d9ebcad1e",
+      "shade": "^0.1.0",
+      "signer": "test"
+    }
+  ],
+  "presets": [
+    {
+      "id": "website",
+      "title": {
+        "en": "Website",
+        "nl": "Website"
+      },
+      "description": {
+        "en": "Pages, a blog, forms and visitor statistics.",
+        "nl": "Pagina's, een blog, formulieren en bezoekersstatistieken."
+      },
+      "language": "en",
+      "starter": "owner",
+      "sampleContent": true,
+      "modules": [],
+      "packages": [
+        {
+          "name": "website",
+          "range": "^0.1.0"
+        },
+        {
+          "name": "forms",
+          "range": "^0.1.0"
+        },
+        {
+          "name": "analytics",
+          "range": "^0.1.0"
+        }
+      ]
+    }
+  ],
+  "signature": {
+    "key": "test",
+    "value": "ybA+tke2AtqSGymO9bXIWO9qy9hIl0yKyn1ZhjyPHSTkRVK5V1mEtv5wL1pm8I0G6/ztsZbqi+Vf89mvaUBUCQ=="
+  }
+}

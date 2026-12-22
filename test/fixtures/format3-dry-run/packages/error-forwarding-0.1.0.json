@@ -1,0 +1,45 @@
+{
+  "format": 3,
+  "name": "error-forwarding",
+  "version": "0.1.0",
+  "shade": "^0.1.0",
+  "description": "The error-forwarding module (dry-run mock package for frontend verification).",
+  "capabilities": {
+    "http": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "GET /error-forwarding (session)",
+        "POST /error-forwarding/run (token)"
+      ]
+    }
+  },
+  "uses": [
+    "content.read"
+  ],
+  "bundled": [
+    "esbuild@0.25.0"
+  ],
+  "dashPlaces": {
+    "widgets": [
+      "error-forwarding-widget"
+    ]
+  },
+  "files": [
+    {
+      "path": "module.mjs",
+      "hash": "9530597b3c31f8595b22b9e8e872d69830f4e4ef2b63214c03ebc26f8e9a7f8d",
+      "size": 35
+    },
+    {
+      "path": "README.md",
+      "hash": "8e7cd991c5feca7f532df030e48f499f9fb3f2da90c9aff93ea498cd6343f9e7",
+      "size": 19
+    }
+  ],
+  "kind": "package",
+  "signature": {
+    "key": "test",
+    "value": "YeKSxxm30wE+YFHE75jbx6SN7ZTEh3ns6uBS/+OFsIn0/caQuvBgPSW5d8YmYsuhlEX/pa/KB5VpfglTTZI0AQ=="
+  }
+}

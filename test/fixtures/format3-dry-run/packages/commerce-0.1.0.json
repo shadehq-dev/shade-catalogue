@@ -1,0 +1,48 @@
+{
+  "format": 3,
+  "name": "commerce",
+  "version": "0.1.0",
+  "shade": "^0.1.0",
+  "description": "The commerce module (dry-run mock package for frontend verification).",
+  "capabilities": {
+    "http": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "GET /commerce (session)",
+        "POST /commerce/run (token)"
+      ]
+    }
+  },
+  "uses": [
+    "content.read"
+  ],
+  "bundled": [
+    "esbuild@0.25.0"
+  ],
+  "dashPlaces": {
+    "widgets": [
+      "commerce-widget"
+    ]
+  },
+  "requires": {
+    "payments": "^0.1.0"
+  },
+  "files": [
+    {
+      "path": "module.mjs",
+      "hash": "cef9cba86f06dfa05e8821250513d730246281b7b636faaeb2388d2503c815ce",
+      "size": 27
+    },
+    {
+      "path": "README.md",
+      "hash": "496148df6218300ec873e83d4ce849eaa06d43cb9f9a80037e34072e23e51e82",
+      "size": 11
+    }
+  ],
+  "kind": "package",
+  "signature": {
+    "key": "test",
+    "value": "JKAqRkVpmVpLbReqWwt+Npu5HkHWxpsKSM3PHIC4HZmbYQK2/LBFjGj0UXMOoMUgiD56eGBImM42jeonqVUwCA=="
+  }
+}
