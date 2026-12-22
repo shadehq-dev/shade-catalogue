@@ -1,10 +1,10 @@
 ---
 import Base from '../layouts/Base.astro';
-import { catalogue, revocationsFor } from '../data';
+import { catalogue, revocationsFor, revokedKeys, revokedPackages, shape } from '../data';
 
-const { index, revocations, modules, presets } = catalogue;
-const revokedKeys = revocations.keys ?? [];
-const revokedPackages = revocations.packages ?? [];
+const { index, modules, presets } = catalogue;
+const keys = revokedKeys();
+const packages = revokedPackages();
 ---
 
 <Base title="Module catalogue">
@@ -72,20 +72,27 @@ const revokedPackages = revocations.packages ?? [];
 
   <section id="revocations">
     <h2>Revocations</h2>
-    {revokedKeys.length === 0 && revokedPackages.length === 0 ? (
+    {keys.length === 0 && packages.length === 0 ? (
       <p>No revoked keys or packages.</p>
     ) : (
       <>
-        {revokedKeys.length > 0 && (
+        {keys.length > 0 && (
           <>
             <h3>Revoked keys</h3>
-            <ul class="lines">{revokedKeys.map((k: unknown) => <li>{String(k)}</li>)}</ul>
+            <ul class="lines">
+              {keys.map((k) => (
+                <li>
+                  {k.id}
+                  {k.fingerprint && <code> {k.fingerprint}</code>}
+                </li>
+              ))}
+            </ul>
           </>
         )}
-        {revokedPackages.length > 0 && (
+        {packages.length > 0 && (
           <>
             <h3>Revoked packages</h3>
-            <ul class="lines">{revokedPackages.map((p: unknown) => <li>{String(p)}</li>)}</ul>
+            <ul class="lines">{packages.map((p: string) => <li><code>{p}</code></li>)}</ul>
           </>
         )}
       </>
@@ -99,10 +106,21 @@ const revokedPackages = revocations.packages ?? [];
       anything. A mirror that serves the same bytes at the same paths can stand in for this site.
     </p>
     <ul class="paths">
-      <li><a href="/index.json"><code>/index.json</code></a> — the signed index, the data source of this page</li>
+      <li><a href="/index.json"><code>/index.json</code></a> — the signed index, the data source of this page{shape === 'format-3' ? ', with each preset’s manifest inline' : ''}</li>
       <li><a href="/revocations.json"><code>/revocations.json</code></a> — the signed revocation list</li>
-      <li><code>/packages/&lt;name&gt;-&lt;version&gt;.shade-module.json</code> — one signed package per file</li>
-      <li><code>/presets/&lt;name&gt;.json</code> — one signed preset manifest per file</li>
+      {shape === 'format-3' ? (
+        <>
+          <li><code>/packages/&lt;name&gt;-&lt;version&gt;.json</code> — one signed format-3 package manifest per file</li>
+          <li><code>/packages/&lt;name&gt;-&lt;version&gt;.files/&lt;sha256&gt;</code> — each manifest file’s bytes, by content hash</li>
+          <li><code>/presets/&lt;id&gt;.json</code> — one signed, resolved preset list per file</li>
+          <li><code>/sample/&lt;id&gt;.json</code> — a preset’s signed sample content, when it offers some</li>
+        </>
+      ) : (
+        <>
+          <li><code>/packages/&lt;name&gt;-&lt;version&gt;.shade-module.json</code> — one signed package per file</li>
+          <li><code>/presets/&lt;name&gt;.json</code> — one signed preset manifest per file</li>
+        </>
+      )}
     </ul>
     <p>
       An instance reads the catalogue address from <code>SHADE_MODULE_CATALOGUE</code> (the

@@ -1,0 +1,45 @@
+{
+  "format": 3,
+  "name": "editorial",
+  "version": "0.1.0",
+  "shade": "^0.1.0",
+  "description": "The editorial module (dry-run mock package for frontend verification).",
+  "capabilities": {
+    "http": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "GET /editorial (session)",
+        "POST /editorial/run (token)"
+      ]
+    }
+  },
+  "uses": [
+    "content.read"
+  ],
+  "bundled": [
+    "esbuild@0.25.0"
+  ],
+  "dashPlaces": {
+    "widgets": [
+      "editorial-widget"
+    ]
+  },
+  "files": [
+    {
+      "path": "module.mjs",
+      "hash": "a83cee12e00a2b1579e11197587aa6ddee73288ff47edb95f15820e20f484631",
+      "size": 28
+    },
+    {
+      "path": "README.md",
+      "hash": "d6e0f668ee675938f585477993319ffca8179d826b82cec212e1bdf8a1dbd928",
+      "size": 12
+    }
+  ],
+  "kind": "package",
+  "signature": {
+    "key": "test",
+    "value": "1odUIYrxpyBxfaWFRzqcEyp7rNbQCWfjSsiwJ3vAtQveF/dV+uqCVhLWVwzEV0AA8ME/VwFJHpqo07cL/n2kBw=="
+  }
+}

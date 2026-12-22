@@ -1,0 +1,45 @@
+{
+  "format": 3,
+  "name": "appointments",
+  "version": "0.1.0",
+  "shade": "^0.1.0",
+  "description": "The appointments module (dry-run mock package for frontend verification).",
+  "capabilities": {
+    "http": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "GET /appointments (session)",
+        "POST /appointments/run (token)"
+      ]
+    }
+  },
+  "uses": [
+    "content.read"
+  ],
+  "bundled": [
+    "esbuild@0.25.0"
+  ],
+  "dashPlaces": {
+    "widgets": [
+      "appointments-widget"
+    ]
+  },
+  "files": [
+    {
+      "path": "module.mjs",
+      "hash": "10e3573bac85c5f4c0314dfbc2e67098769b78e01a30de360ed81ded5c8f2eb6",
+      "size": 31
+    },
+    {
+      "path": "README.md",
+      "hash": "5803e89ce3c0e5ec3f4a565e09e56a8f67ac1968e04d410e23e05fc72118aea4",
+      "size": 15
+    }
+  ],
+  "kind": "package",
+  "signature": {
+    "key": "test",
+    "value": "mCIammyipi6Avtm2kebqEigs0Ya5cpP6hm90edu6MBHehmjYsrvuYY/Bk5taXacmqTosvEQZMTrxB0ug4nU5BA=="
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "format": 3,
+  "name": "analytics",
+  "version": "0.1.0",
+  "shade": "^0.1.0",
+  "description": "The analytics module (dry-run mock package for frontend verification).",
+  "capabilities": {
+    "http": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "GET /analytics (session)",
+        "POST /analytics/run (token)"
+      ]
+    }
+  },
+  "uses": [
+    "content.read"
+  ],
+  "bundled": [
+    "esbuild@0.25.0"
+  ],
+  "dashPlaces": {
+    "widgets": [
+      "analytics-widget"
+    ]
+  },
+  "files": [
+    {
+      "path": "module.mjs",
+      "hash": "3e2ed277c0a3690ac43a881306235dfd93fe5824ace0e65428dd29215c4c5e1d",
+      "size": 28
+    },
+    {
+      "path": "README.md",
+      "hash": "6b19005592ec1b1d4f0a33c1308b9fb99e1b809c2e9a1a8f4c328b0dd8f11496",
+      "size": 12
+    }
+  ],
+  "kind": "package",
+  "signature": {
+    "key": "test",
+    "value": "2Qs+U2/I/Nk10nagoMDO/pBy0U6Cqi+JHVWTanOEn/R5mhZWk5ly+6/FY/48W7P/df/W06eQ6Q1TfZE+uuKfCQ=="
+  }
+}

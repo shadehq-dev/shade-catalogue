@@ -1,0 +1,45 @@
+{
+  "format": 3,
+  "name": "forms",
+  "version": "0.1.0",
+  "shade": "^0.1.0",
+  "description": "The forms module (dry-run mock package for frontend verification).",
+  "capabilities": {
+    "http": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "GET /forms (session)",
+        "POST /forms/run (token)"
+      ]
+    }
+  },
+  "uses": [
+    "content.read"
+  ],
+  "bundled": [
+    "esbuild@0.25.0"
+  ],
+  "dashPlaces": {
+    "widgets": [
+      "forms-widget"
+    ]
+  },
+  "files": [
+    {
+      "path": "module.mjs",
+      "hash": "40f301562e93acd620b93d7922991c09351c7c83393bdd1ceac7826b4664a5b2",
+      "size": 24
+    },
+    {
+      "path": "README.md",
+      "hash": "2dcac73c14f4dc286fc11dd732e0ae1c242ec47433258fcbf30a48cb89e226d0",
+      "size": 8
+    }
+  ],
+  "kind": "package",
+  "signature": {
+    "key": "test",
+    "value": "kjtVf8818WDllQRfV8lvDLE44z9WR8KcTLIZv8quYenRhqRj86bKRS6e7bMZGARvDt90unHiWveJocKG4USRBg=="
+  }
+}

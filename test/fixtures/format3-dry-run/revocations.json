@@ -1,0 +1,11 @@
+{
+  "kind": "revocations",
+  "sequence": 1,
+  "date": "2026-12-22",
+  "keys": [],
+  "packages": [],
+  "signature": {
+    "key": "test",
+    "value": "UWgecuGj5DOEmt3BotSB8lYeM6mtUvN21QLoi5oGdCuXJeioFNhLEbbaxy5YtrLl0iDTObZW7WeVfT1iFChnBw=="
+  }
+}

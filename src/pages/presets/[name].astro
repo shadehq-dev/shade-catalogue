@@ -1,6 +1,6 @@
 ---
 import Base from '../../layouts/Base.astro';
-import { catalogue, revocationsFor, type PresetInfo } from '../../data';
+import { catalogue, revocationsFor, shape, type PresetInfo } from '../../data';
 
 export function getStaticPaths() {
   return catalogue.presets.map((p) => ({
@@ -55,8 +55,12 @@ const revoked = revocationsFor(p.name);
 
   <dl class="facts">
     <div><dt>Language</dt><dd>{p.language}</dd></div>
+    {p.starter && <div><dt>Starter</dt><dd>{p.starter}</dd></div>}
     <div><dt>Sample content</dt><dd>{p.sample ? 'yes' : 'no'}</dd></div>
-    <div><dt>Manifest</dt><dd><a href={`/${p.file}`}>{p.file}</a></dd></div>
+    <div>
+      <dt>{shape === 'format-3' ? 'Resolved list' : 'Manifest'}</dt>
+      <dd><a href={`/${p.file}`}>{p.file}</a></dd>
+    </div>
   </dl>
 
   <section>
@@ -77,6 +81,51 @@ const revoked = revocationsFor(p.name);
       </tbody>
     </table>
   </section>
+
+  {p.modules.length > 0 && (
+    <section>
+      <h2>Built-in modules switched on</h2>
+      <ul class="lines">{p.modules.map((name) => <li>{name}</li>)}</ul>
+    </section>
+  )}
+
+  {p.resolved.length > 0 && (
+    <section>
+      <h2>Resolved install list</h2>
+      <p class="meta">
+        The signed list at <a href={`/${p.file}`}>{p.file}</a> resolves the manifest to exact
+        versions and hashes, in install order; instances check it before installing anything.
+      </p>
+      <table>
+        <thead>
+          <tr><th>Module</th><th>Version</th><th>SHA-256</th><th>Requires</th></tr>
+        </thead>
+        <tbody>
+          {p.resolved.map((m) => (
+            <tr>
+              <td>
+                {moduleNames.has(m.name) ? <a href={`/modules/${m.name}/`}>{m.name}</a> : m.name}
+              </td>
+              <td>{m.version ? <code>{m.version}</code> : 'built-in'}</td>
+              <td>{m.sha256 ? <code>{m.sha256}</code> : '—'}</td>
+              <td>{m.requires && m.requires.length > 0 ? m.requires.join(', ') : '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  )}
+
+  {p.sampleFile && (
+    <section>
+      <h2>Sample content</h2>
+      <p>
+        This preset offers sample content: {p.sampleFileCount} {p.sampleFileCount === 1 ? 'file' : 'files'} in the
+        signed bundle at <a href={`/${p.sampleFile}`}>{p.sampleFile}</a>, imported through the instance import's
+        path when the first run accepts it.
+      </p>
+    </section>
+  )}
 
   {hasSettings && (
     <section>
