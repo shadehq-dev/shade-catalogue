@@ -1,0 +1,12 @@
+import { BuildHookDelivery, ReportBuildHookInput } from '@shadestack/module-sdk/shared'
+
+/*
+ * The site's builds (decision website:0001: the module's rebuild target): its calls of the site's build hook, kept in core's
+ * one delivery log of build hooks, and what the site's builder reported back. The shapes are core's.
+ */
+
+/** One build: a call of the site's build hook, and what the builder reported back. */
+export type Build = BuildHookDelivery
+
+/** The builder's report of one build: whether it succeeded, and when it started (builds sent before it count). */
+export const ReportBuildInput = ReportBuildHookInput

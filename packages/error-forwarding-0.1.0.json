@@ -1,0 +1,118 @@
+{
+  "format": 3,
+  "name": "error-forwarding",
+  "version": "0.1.0",
+  "shade": "^0.1.0-next.0",
+  "description": "Sends the errors SHADE stores to a GlitchTip or Sentry you choose, with rules for which go where.",
+  "capabilities": {
+    "http": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "GET /deliveries (session)",
+        "POST /builds (token)",
+        "POST /builds/source-maps (token)"
+      ]
+    },
+    "kv": {
+      "need": "required",
+      "params": {
+        "data": {
+          "personal": "none",
+          "purpose": "The last 20 errors sent on (whether each went, to which server, its error group and type), how many were not sent because SHADE limits its calls to the error server, and when the last one was"
+        }
+      },
+      "lines": []
+    },
+    "network": {
+      "need": "required",
+      "params": {
+        "fromSettings": [
+          "otherServer",
+          "server"
+        ],
+        "hosts": []
+      },
+      "lines": [
+        "from setting otherServer",
+        "from setting server"
+      ]
+    },
+    "dashPlaces": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "settings deliveries"
+      ]
+    }
+  },
+  "uses": [],
+  "bundled": [],
+  "dashPlaces": {
+    "settings": [
+      "deliveries"
+    ]
+  },
+  "files": [
+    {
+      "path": "dash-dist/dash/DeliveriesSection.mjs",
+      "hash": "4edce32221c9f74f6264ee477128c515cdb8c45b6877f12c533d73ab07328db3",
+      "size": 5464
+    },
+    {
+      "path": "dash-dist/style.css",
+      "hash": "7f5fe27c1b0893ad110f5db2cdfb0303e4445e7122884c52e11ebd21869d3d65",
+      "size": 719
+    },
+    {
+      "path": "dash/locales/en.json",
+      "hash": "f9d9ceb3d7ba468facc8329c4445088b0504c5fb058528eca0dcafdd6a553445",
+      "size": 4723
+    },
+    {
+      "path": "dash/locales/errors.nl.json",
+      "hash": "fe6ee1538f80a5e78e7c86f2b6bc541534636f62d5da58cea7fcc63a948b4f49",
+      "size": 209
+    },
+    {
+      "path": "dash/locales/nl.json",
+      "hash": "7cbe63e6ed39363f749796d3c47682ac52da4825916e9eef4db92ad23a2e02a7",
+      "size": 5018
+    },
+    {
+      "path": "module.mjs",
+      "hash": "b74ee99843bfb50ad3185dcf95e7442d3c770b4381558de9aa8b8b348afdf497",
+      "size": 29877
+    },
+    {
+      "path": "shared/builds.ts",
+      "hash": "797263c0122a9ec3c28e838e8ece71a7113ef5b2cd6317f065d4d43e57c8d71b",
+      "size": 1418
+    },
+    {
+      "path": "shared/deliveries.ts",
+      "hash": "c0a4ff109f9ffffc1a17b116be0efb4fdf66d65cae83b1b8a2cc7076886bba2c",
+      "size": 1476
+    },
+    {
+      "path": "shared/rules.ts",
+      "hash": "4435dc3ea070f7d685c68f9098600589564c031ac603608702a4e2bd1a3daee1",
+      "size": 3488
+    },
+    {
+      "path": "shared/settings.ts",
+      "hash": "95029cd6e74f2df3ec5cdba674dcfb9aee9b49785a4bb6f82330e27e43f69eb8",
+      "size": 5970
+    },
+    {
+      "path": "shared/source-maps.ts",
+      "hash": "92ca8af9de8ee7eb304d921bd0330bfb73b3444cb81ea5dfe130dada21c88213",
+      "size": 1531
+    }
+  ],
+  "kind": "package",
+  "signature": {
+    "key": "main",
+    "value": "ff+9MuTXHfHvFzE+t0nTclew+g/eo/ngH4sfFyzXOLCppCn6/kV1xnsL1WOl54pbO3oWvnWIwY3/Af2iEtevBg=="
+  }
+}

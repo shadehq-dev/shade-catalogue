@@ -1,0 +1,520 @@
+{
+  "format": 3,
+  "name": "commerce",
+  "version": "0.2.0",
+  "shade": "^0.1.0-next.0",
+  "description": "Products, orders, stock and hosted checkout.",
+  "requires": {
+    "payments": "^0.1.0"
+  },
+  "capabilities": {
+    "http": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "DELETE /my/organisations/:organisation/addresses/:address (account: organisation-addresses.manage)",
+        "DELETE /my/profile (account)",
+        "DELETE /promotions/:id (session)",
+        "GET /cart/view (public)",
+        "GET /contacts/:id/orders (session)",
+        "GET /my/orders (account)",
+        "GET /my/organisations/:organisation/addresses (account: organisation-orders.place)",
+        "GET /my/organisations/:organisation/orders (account: organisation-orders.read)",
+        "GET /my/organisations/:organisation/settings (account)",
+        "GET /my/profile (account)",
+        "GET /order-status (public)",
+        "GET /orders (session)",
+        "GET /orders/:id (session)",
+        "GET /orders/:id/invoices/:invoice (session)",
+        "GET /orders/search (session)",
+        "GET /orders/to-ship (session)",
+        "GET /orders/to-ship-count (session)",
+        "GET /orders/to-ship/inbox (session)",
+        "GET /organisations/:id (session)",
+        "GET /product (public)",
+        "GET /promotions (session)",
+        "GET /stock-levels (session)",
+        "PATCH /orders/:id/status (session)",
+        "POST /cart/add (public)",
+        "POST /cart/checkout (public)",
+        "POST /cart/code (public)",
+        "POST /cart/set (public)",
+        "POST /my/organisations/:organisation/addresses (account: organisation-addresses.manage)",
+        "POST /my/organisations/:organisation/checkout (account: organisation-orders.place)",
+        "POST /my/organisations/:organisation/orders/:order/approve (account: organisation-orders.approve)",
+        "POST /my/organisations/:organisation/orders/:order/reject (account: organisation-orders.approve)",
+        "POST /orders/:id/approve (session)",
+        "POST /orders/:id/refund (session)",
+        "POST /orders/:id/reject (session)",
+        "POST /promotions (session)",
+        "POST /promotions/:id/codes (session)",
+        "POST /promotions/:id/end (session)",
+        "PUT /my/organisations/:organisation/addresses/:address (account: organisation-addresses.manage)",
+        "PUT /my/organisations/:organisation/settings (account)",
+        "PUT /my/profile (account)",
+        "PUT /orders/:id/tracking (session)",
+        "PUT /organisations/:id/settings (session)",
+        "PUT /promotions/:id (session)",
+        "PUT /stock/:sku (session)"
+      ]
+    },
+    "schedule": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "release-reservations (every 60 s)"
+      ]
+    },
+    "queue": {
+      "need": "required",
+      "params": {
+        "data": {
+          "personal": "none",
+          "purpose": "commerce.privacy.emails"
+        },
+        "queues": {
+          "emails": {
+            "backoffMs": 60000,
+            "concurrency": 2,
+            "retries": 6
+          }
+        }
+      },
+      "lines": [
+        "emails"
+      ]
+    },
+    "webhooks": {
+      "need": "optional",
+      "params": {},
+      "lines": [
+        "event order.cancelled",
+        "event order.created",
+        "event order.paid",
+        "event order.refunded"
+      ]
+    },
+    "subscribe": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "hears payments.payment.canceled",
+        "hears payments.payment.expired",
+        "hears payments.payment.failed",
+        "hears payments.payment.paid",
+        "hears payments.payment.refunded"
+      ]
+    },
+    "realtime": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "GET /order-status"
+      ]
+    },
+    "email": {
+      "need": "required",
+      "params": {},
+      "lines": []
+    },
+    "accounts": {
+      "need": "optional",
+      "params": {},
+      "lines": [
+        "role approver",
+        "role approver given by organisation owners",
+        "role approver per organisation",
+        "role approver: organisation-orders.approve",
+        "role approver: organisation-orders.read",
+        "role buyer",
+        "role buyer given by organisation managers",
+        "role buyer per organisation",
+        "role buyer: organisation-addresses.manage",
+        "role buyer: organisation-orders.place",
+        "role buyer: organisation-orders.read",
+        "role viewer",
+        "role viewer given by organisation managers",
+        "role viewer per organisation",
+        "role viewer: organisation-orders.read",
+        "route DELETE /my/organisations/:organisation/addresses/:address (organisation-addresses.manage)",
+        "route DELETE /my/profile",
+        "route GET /my/orders",
+        "route GET /my/organisations/:organisation/addresses (organisation-orders.place)",
+        "route GET /my/organisations/:organisation/orders (organisation-orders.read)",
+        "route GET /my/organisations/:organisation/settings",
+        "route GET /my/profile",
+        "route POST /my/organisations/:organisation/addresses (organisation-addresses.manage)",
+        "route POST /my/organisations/:organisation/checkout (organisation-orders.place)",
+        "route POST /my/organisations/:organisation/orders/:order/approve (organisation-orders.approve)",
+        "route POST /my/organisations/:organisation/orders/:order/reject (organisation-orders.approve)",
+        "route PUT /my/organisations/:organisation/addresses/:address (organisation-addresses.manage)",
+        "route PUT /my/organisations/:organisation/settings",
+        "route PUT /my/profile",
+        "table commerce_orders",
+        "table commerce_organisation_addresses",
+        "table commerce_organisation_settings",
+        "table commerce_profiles"
+      ]
+    },
+    "personalData": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "orders",
+        "organisation-addresses"
+      ]
+    },
+    "teamRoles": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "role order-handler",
+        "role order-handler always holds commerce.orders.manage",
+        "role order-handler always holds commerce.orders.read",
+        "role shop-manager",
+        "role shop-manager always holds commerce.orders.read",
+        "role shop-manager always holds commerce.orders.refund",
+        "role shop-manager holds commerce.orders.manage",
+        "role shop-manager holds commerce.promotions.manage",
+        "role shop-manager holds commerce.stock.manage",
+        "role shop-manager manages order-handler",
+        "role shop-manager manages shop-manager",
+        "role shop-manager manages stock-clerk",
+        "role stock-clerk",
+        "role stock-clerk always holds commerce.stock.manage"
+      ]
+    },
+    "dashPlaces": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "contactPanels orders",
+        "organisationPanels orders",
+        "widgets to-ship"
+      ]
+    }
+  },
+  "uses": [
+    "collections.commerce-categories.read",
+    "collections.commerce-products.read"
+  ],
+  "bundled": [],
+  "dashPlaces": {
+    "widgets": [
+      "to-ship"
+    ],
+    "contactPanels": [
+      "orders"
+    ],
+    "organisationPanels": [
+      "orders"
+    ]
+  },
+  "files": [
+    {
+      "path": "dash-dist/chunks/chunk-BYXY3SVS.mjs",
+      "hash": "7dd073de0d1b21149f497b914364f0ed6254e7c487872100a7f270c6ed616880",
+      "size": 138275
+    },
+    {
+      "path": "dash-dist/chunks/chunk-EC2CDZ7M.mjs",
+      "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "dash-dist/chunks/chunk-FXRYQYFC.mjs",
+      "hash": "95a3415a723ca3c14bb8111cf4dc5d4b17877c70dfb4213884f5f21f998334ce",
+      "size": 175
+    },
+    {
+      "path": "dash-dist/dash/ContactOrders.mjs",
+      "hash": "5e753da1be2a69b7e2da7d9139da77d8b3b997e638a7cec907b473f94e8cd644",
+      "size": 1180
+    },
+    {
+      "path": "dash-dist/dash/OrdersPage.mjs",
+      "hash": "0cfc540628af67409091075ee52b67f15adbe67368b83181941b1a03a7d10d78",
+      "size": 27005
+    },
+    {
+      "path": "dash-dist/dash/OrganisationOrders.mjs",
+      "hash": "52b502dd5eba6264828d03f1870dfcf2e064f0c2119a86c4bb74c423f86bfe80",
+      "size": 3445
+    },
+    {
+      "path": "dash-dist/dash/PromotionsPage.mjs",
+      "hash": "423e7805593d04133c37f246f68300808ec68320dfc99803890b9ede3c83d76d",
+      "size": 14547
+    },
+    {
+      "path": "dash-dist/dash/ToShipWidget.mjs",
+      "hash": "a09b91a63b7ada209370194364f706c1101c21024325ed7378c0e21b28e34ae5",
+      "size": 1972
+    },
+    {
+      "path": "dash-dist/style.css",
+      "hash": "106881f0f691444368cdbb7004bd073239fd5e60738042b4577a671b0666a08a",
+      "size": 10694
+    },
+    {
+      "path": "dash/locales/en.json",
+      "hash": "5775d7e94b250b8c1e41b86692483613e1db71f356f82fe9450bcc7d918354e6",
+      "size": 15956
+    },
+    {
+      "path": "dash/locales/errors.nl.json",
+      "hash": "d9dac08e25fce7bdfc609823ebcead4b8acf37915d83df1dc20fc9de7b20b4e9",
+      "size": 4287
+    },
+    {
+      "path": "dash/locales/labels.nl.json",
+      "hash": "6fc9a5f20bffec6d9827933d06f974cb5f50d4d1403d7dbbba1e4de688245e54",
+      "size": 1438
+    },
+    {
+      "path": "dash/locales/nl.json",
+      "hash": "c2495d3f967143185cc14d5857c6dc1a5a772fdde64bd765e56acc50eed1e327",
+      "size": 17491
+    },
+    {
+      "path": "locales/en.json",
+      "hash": "8d40000ec1247bcc1ba474738f2c26ae4707532e8e9a217408c15d739ea7be88",
+      "size": 9751
+    },
+    {
+      "path": "locales/nl.json",
+      "hash": "aa8620047af0482313ebcadf408d78ba7676e1c06db4da6a8587a3c5a863c354",
+      "size": 10344
+    },
+    {
+      "path": "migrations/0000_commerce.sql",
+      "hash": "be0078c68004bbd4eb710efa5c16dfde31dce1275831ddca62ac66cb1165c031",
+      "size": 22703
+    },
+    {
+      "path": "migrations/0001_vat_category.sql",
+      "hash": "422060f42ce11c639527b1314c88873bd2d8af5a7514e7794ca4d51d64459d40",
+      "size": 626
+    },
+    {
+      "path": "migrations/0002_tracking.sql",
+      "hash": "e1f17108ba7afde59a3500f5e8caec0e0339a50d57198c758db1fc0db9644af4",
+      "size": 342
+    },
+    {
+      "path": "migrations/0003_commerce_published_read_indexes.sql",
+      "hash": "91969711281040bea8223d1170e2ca440f5ae32372855da62ecea14f3e0ca477",
+      "size": 1596
+    },
+    {
+      "path": "migrations/0004_profiles.sql",
+      "hash": "9089c7dd0cd84a9681512a376199a85b75ca878d7d8ac9fd1beeca97b99a5dba",
+      "size": 420
+    },
+    {
+      "path": "migrations/0005_orders_without_email.sql",
+      "hash": "597ed9fbfcf41bd6b909d38dd02fe365a80be4fa68650072ef02f83ad370925e",
+      "size": 333
+    },
+    {
+      "path": "migrations/0006_orders_contact.sql",
+      "hash": "f69c7c8f3b768a4d9294bbbf3aad0971462e0b519b1c904aad6af350dc69c205",
+      "size": 582
+    },
+    {
+      "path": "migrations/0007_numbering.sql",
+      "hash": "fc48d46fc5c59570d60fcc57ce12589bde68da565f82efeb727d1d282b98d7bb",
+      "size": 115
+    },
+    {
+      "path": "migrations/0008_tax.sql",
+      "hash": "024a2b989828aa646fe3d17d0a922cbadaae9494a75a958078b000e74e27d7ba",
+      "size": 194
+    },
+    {
+      "path": "migrations/0009_invoice_files.sql",
+      "hash": "0f3b213df8a57e8a96350f53cd72aaeb37be7bfb68d9d6c0342a6213a43716bf",
+      "size": 55
+    },
+    {
+      "path": "migrations/0010_fiscal_records.sql",
+      "hash": "a526752c8d7fc21a48d43e2ba3796b32599d5003a546707e83a56221266816dd",
+      "size": 312
+    },
+    {
+      "path": "migrations/0011_holds.sql",
+      "hash": "603ed9b87457ad40193e8a82ba26c19dc5f3c3b199736e3e324798bb54bc3632",
+      "size": 510
+    },
+    {
+      "path": "migrations/0012_organisations.sql",
+      "hash": "9bfe3384ff8d23e6ea3065d2eb3222fc05ab4a673d8a31490de12dd20f21507e",
+      "size": 1535
+    },
+    {
+      "path": "migrations/0013_approvals.sql",
+      "hash": "298dc7eaa6040773bb83ba71db207a3f39d04058b1b59b1959a9020612998a7a",
+      "size": 964
+    },
+    {
+      "path": "migrations/0014_kvk_number.sql",
+      "hash": "31c31117aa632f4c9fff2d0f1760758f9914e28720299627cbd330b07bc1c3c8",
+      "size": 59
+    },
+    {
+      "path": "migrations/0015_promotions.sql",
+      "hash": "e33a5e206753019afe5423e32c98049e50b074618b2a9c7206d1d92d91231125",
+      "size": 4800
+    },
+    {
+      "path": "migrations/meta/_journal.json",
+      "hash": "ffbc6e7fc07936d74252b9bf38a89cd88a607171ab78fd21e2dc644864ac345c",
+      "size": 2307
+    },
+    {
+      "path": "migrations/meta/0000_snapshot.json",
+      "hash": "052dca1e0d07ed66f74e595a4eb291561b9ef696eeee9e74b3beb0aca8beea70",
+      "size": 71215
+    },
+    {
+      "path": "migrations/meta/0001_snapshot.json",
+      "hash": "6a708b1efd3136286bdaaa755e3087a9987fc6a6f95215a3aada0891a63ab998",
+      "size": 71258
+    },
+    {
+      "path": "migrations/meta/0002_snapshot.json",
+      "hash": "6bac35fa4f577cc6fc7b36bd65eb3e3cb82e115778dad65f13bee1c9448305e5",
+      "size": 71786
+    },
+    {
+      "path": "migrations/meta/0003_snapshot.json",
+      "hash": "9280a6a0dd194ddf76bed700f50d7e6ff200e414f0506a3bdb238a80e23e76be",
+      "size": 75983
+    },
+    {
+      "path": "migrations/meta/0004_snapshot.json",
+      "hash": "8c0d7b684868a19f000fcb259d634d7a5e74b2d4e354aa146e99ff2f72fe9551",
+      "size": 77350
+    },
+    {
+      "path": "migrations/meta/0005_snapshot.json",
+      "hash": "e7cae41de7e5507bbd43e39fdd8f6fca4bf76e3464f9fca1fa8731f3e55324f2",
+      "size": 76790
+    },
+    {
+      "path": "migrations/meta/0006_snapshot.json",
+      "hash": "1a0f93a37af72963f5dccfb8c75988a94913ecd510d6371c29137669fb28f29e",
+      "size": 77751
+    },
+    {
+      "path": "migrations/meta/0007_snapshot.json",
+      "hash": "cda7733ad4d2a66fbbd25a08343909741b17086d9ea09f5e0b0670cb011dfab1",
+      "size": 76489
+    },
+    {
+      "path": "migrations/meta/0008_snapshot.json",
+      "hash": "1d0975733908cb19b0eb1aa86620ebb7669a6a6af5d259d0e07bb1a8c1274b36",
+      "size": 73830
+    },
+    {
+      "path": "migrations/meta/0009_snapshot.json",
+      "hash": "eed785596442daf085b0ef52fb8b4b539911cf8c429bcf52abc1aa9c4e5ad1aa",
+      "size": 73684
+    },
+    {
+      "path": "migrations/meta/0010_snapshot.json",
+      "hash": "691b875b83103642daafb0841bee514cb4d9f94c3b2f5008c0ecbc3cad40c543",
+      "size": 74281
+    },
+    {
+      "path": "migrations/meta/0011_snapshot.json",
+      "hash": "71725e7e5fa67fce6ea51065c5780e1fad1c6bd47ee26466da18b78282b2b17f",
+      "size": 71427
+    },
+    {
+      "path": "migrations/meta/0012_snapshot.json",
+      "hash": "5ca70d20d5da1dd1d0775c5b76383d11090092813c15d4ad3be4c255c388481b",
+      "size": 75301
+    },
+    {
+      "path": "migrations/meta/0013_snapshot.json",
+      "hash": "c41627e650442085fd8d1c9b9367d385e455149910c78cf604bf98ecba8733d8",
+      "size": 77307
+    },
+    {
+      "path": "migrations/meta/0014_snapshot.json",
+      "hash": "1bee22a16eddee469398a36e6d35076db0d35fda3b309c038fdf5ff251d42be0",
+      "size": 77458
+    },
+    {
+      "path": "migrations/meta/0015_snapshot.json",
+      "hash": "f34721a54e78ea35a676867b428c1a4d4b1105b9c73e3d1fc5a12062916a372a",
+      "size": 90443
+    },
+    {
+      "path": "module.mjs",
+      "hash": "439d6690e93da4b4bec7daeac385e473a4434779cdb2a4db2c471de07e3c6764",
+      "size": 339816
+    },
+    {
+      "path": "shared/actions.ts",
+      "hash": "ae7d30df327d98bc927c49ea05a43f73ee190edad194d1a13d5c518dd2e33c84",
+      "size": 905
+    },
+    {
+      "path": "shared/collections.ts",
+      "hash": "3aac4d0783b05a5cccb7abff18c315e7217967d7ac56a815d02d170d4d88ffb4",
+      "size": 4258
+    },
+    {
+      "path": "shared/countries.ts",
+      "hash": "5c5430492f21e7528e61dd536d274af153003a70b498122c6e3ee1c7622ad6cf",
+      "size": 1372
+    },
+    {
+      "path": "shared/events.ts",
+      "hash": "c29acd0f251deb9d7da53df3c53f52c42f05ea3a11e1af89a41621923984203f",
+      "size": 1788
+    },
+    {
+      "path": "shared/format.ts",
+      "hash": "4ab7195529aa5cb146013281ba94f4adefa073eae580f2e4d21104a3e768a39d",
+      "size": 467
+    },
+    {
+      "path": "shared/money.ts",
+      "hash": "79b9b9ef89ae09774c62b12d2708ac95af002f724ce0677abf50f1fe4569e219",
+      "size": 512
+    },
+    {
+      "path": "shared/promotions.ts",
+      "hash": "da7c4316f7396b01097e3d229cfc8151d81458bba200f006fd4c6a6c86d46117",
+      "size": 4908
+    },
+    {
+      "path": "shared/schema.ts",
+      "hash": "67501e2ecbe7cb351332d7850c1cd543bb70581c1d0586dd32b5d2e715cc17fe",
+      "size": 17794
+    },
+    {
+      "path": "shared/settings.ts",
+      "hash": "63c886dc078d6d2ecbf9e52bff5a906bd6830a3ecc480336420e84a9842cd2a4",
+      "size": 5831
+    },
+    {
+      "path": "shared/shipping.ts",
+      "hash": "705df67798a921e97828f9e687701fb95e96b1130b2475aad2b196bea133a547",
+      "size": 1424
+    },
+    {
+      "path": "shared/tracking.ts",
+      "hash": "920779259c10f757d4b6b8f7eb5d698198415d2542cfda79eba70a9b5230d95b",
+      "size": 2480
+    }
+  ],
+  "kind": "package",
+  "signature": {
+    "key": "main",
+    "value": "5RHBzztRfMzHWgCBNgX+NA0b9RN2zYmXBeuuDj+Y/T/pEzvxwCwWsG17Wg/aiTnob0+Nu9prT5X5g4KFGtRgAA=="
+  }
+}

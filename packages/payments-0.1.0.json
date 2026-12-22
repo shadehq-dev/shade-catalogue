@@ -1,0 +1,110 @@
+{
+  "format": 3,
+  "name": "payments",
+  "version": "0.1.0",
+  "shade": "^0.1.0-next.0",
+  "description": "Hosted checkout through Mollie for the plugins that take money.",
+  "capabilities": {
+    "http": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "GET /overview (session)",
+        "GET /payments (session)",
+        "POST /webhook (public)"
+      ]
+    },
+    "network": {
+      "need": "required",
+      "params": {
+        "hosts": [
+          "api.mollie.com"
+        ]
+      },
+      "lines": [
+        "api.mollie.com"
+      ]
+    }
+  },
+  "uses": [],
+  "bundled": [],
+  "dashPlaces": {},
+  "changelog": [
+    {
+      "version": "0.1.0",
+      "notes": "Not released yet.\n\n- The first release (batch E2, 18 November 2026): SHADE's payments moved out of core into this plugin (SHADE decision\n  0002 point 9.7), for SHADE `^0.1.0`. The calls `start`, `get`, `getMany`, `cancel` and `refund` for the plugins\n  that require it (`PAYMENTS_CALLS` in `./shared`, amounts as SHADE's `Money` in euros), the events\n  `payments.payment.<status>` and `payments.payment.refunded`, the Payments screen, its Mollie key as a secret\n  setting, read-only MCP tools and the security alert `payments:webhook-refused`."
+    }
+  ],
+  "files": [
+    {
+      "path": "dash-dist/dash/PaymentsPage.mjs",
+      "hash": "50f46b047e5c4aeff322b009a3f9ebba345b7b97318116b751027aff5bc8ab5c",
+      "size": 140676
+    },
+    {
+      "path": "dash-dist/style.css",
+      "hash": "63d86e1093f6e5dc8bf1fab42359de325dbe1190f71a114ef1db89bacc2a6e0b",
+      "size": 5797
+    },
+    {
+      "path": "dash/locales/en.json",
+      "hash": "71faf3ec6ed337573b451293d6203bfc848028e93eb2709fa387cb92e8b6f504",
+      "size": 3355
+    },
+    {
+      "path": "dash/locales/nl.json",
+      "hash": "74858e1d09952f3493cdcc794fbd788f8258dfd51a0556686914acefab581320",
+      "size": 3803
+    },
+    {
+      "path": "migrations/0000_payments.sql",
+      "hash": "fcb4213fb90e1467a97509ee4ea723ddceb2d43ce3a744a5fbf9f3769e95b24e",
+      "size": 1144
+    },
+    {
+      "path": "migrations/meta/_journal.json",
+      "hash": "1df6d1ac5574f3576906a0a338065cfac12f4029a3114d1014753a49611cd8b9",
+      "size": 202
+    },
+    {
+      "path": "migrations/meta/0000_snapshot.json",
+      "hash": "44062eb4f118b06c9a73566068c5bdc9aba039a6fdec38db7d9a5e46989adb89",
+      "size": 5175
+    },
+    {
+      "path": "module.mjs",
+      "hash": "b397e687fafbdb36201f32d9b99c64a4ad46d58b8abf4fa258b3064196a79675",
+      "size": 30223
+    },
+    {
+      "path": "shared/actions.ts",
+      "hash": "8b77d9d476c6538fb77d5cb32607f37e8dfcb40edee9963565ebe35d3b52e89d",
+      "size": 567
+    },
+    {
+      "path": "shared/calls.ts",
+      "hash": "38c14ed04d79dcd86ee5654a0f27b0c4b6abf82ae3747a3cfd9fa3974995de2f",
+      "size": 2856
+    },
+    {
+      "path": "shared/index.ts",
+      "hash": "619363a5d0e88a0914d9653a42dfa2731af2c044404c4e95e73d50ff7ae11512",
+      "size": 245
+    },
+    {
+      "path": "shared/payments.ts",
+      "hash": "1777b239d61000eb31b5ed8c1fd51b89b7eb3d46390a2ba08b537e712127c959",
+      "size": 3143
+    },
+    {
+      "path": "shared/settings.ts",
+      "hash": "a90949df706b705e8b51fe1fc52cc3b485c4dd03acba70d67a178058d4b0401f",
+      "size": 801
+    }
+  ],
+  "kind": "package",
+  "signature": {
+    "key": "main",
+    "value": "JRF11E3EKGImV8ZGMa9pLtajpmwJOhkGsg5VF3VIMcV/SLrieBpBhq/QgHHSVIA7S4AxWKZGyV875UXnO8yJCg=="
+  }
+}

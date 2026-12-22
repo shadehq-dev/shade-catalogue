@@ -1,0 +1,48 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1794876870299,
+      "tag": "0000_website",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1794936920375,
+      "tag": "0001_website_published_read_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794978542090,
+      "tag": "0002_drop_website_builds",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795095008021,
+      "tag": "0003_website_published_own_styles",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795612891387,
+      "tag": "0004_website_structured_data",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795710195827,
+      "tag": "0005_website_theme_entry",
+      "breakpoints": true
+    }
+  ]
+}

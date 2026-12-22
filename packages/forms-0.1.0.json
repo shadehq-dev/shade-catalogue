@@ -1,0 +1,198 @@
+{
+  "format": 3,
+  "name": "forms",
+  "version": "0.1.0",
+  "shade": "^0.1.0-next.0",
+  "description": "Forms editors build, sent from the site, kept in an inbox in the dash.",
+  "capabilities": {
+    "http": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "DELETE /forms/:id/submissions (session)",
+        "DELETE /forms/:id/submissions/:submission (session)",
+        "GET /challenge (public)",
+        "GET /forms (session)",
+        "GET /forms/:id/submissions (session)",
+        "GET /forms/:id/submissions.csv (session)",
+        "GET /inbox (session)",
+        "GET /published/:key (public, cached 60 s)",
+        "GET /unread-count (session)",
+        "POST /submit (public)",
+        "PUT /forms/:id/submissions/:submission/read (session)"
+      ]
+    },
+    "channels": {
+      "need": "required",
+      "params": {
+        "kinds": {
+          "submission": "A form was sent: which form, when, and a link to it in the inbox (never the answers)"
+        }
+      },
+      "lines": [
+        "submission"
+      ]
+    },
+    "subscribe": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "hears entries.entry.published"
+      ]
+    },
+    "email": {
+      "need": "required",
+      "params": {},
+      "lines": []
+    },
+    "accounts": {
+      "need": "optional",
+      "params": {},
+      "lines": [
+        "table forms_submissions"
+      ]
+    },
+    "personalData": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "submissions"
+      ]
+    },
+    "dashPlaces": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "widgets unread"
+      ]
+    }
+  },
+  "uses": [
+    "collections.forms-forms.read"
+  ],
+  "bundled": [
+    "altcha-lib@2.10.0"
+  ],
+  "dashPlaces": {
+    "widgets": [
+      "unread"
+    ]
+  },
+  "files": [
+    {
+      "path": "dash-dist/chunks/chunk-F7JQ72FW.mjs",
+      "hash": "3f732d28cba3234d25a1c367d4ee9feac85e88b2d333fde77503cf5e29d62a3a",
+      "size": 3674
+    },
+    {
+      "path": "dash-dist/dash/SubmissionsPage.mjs",
+      "hash": "37fdd44347ae2dbc3f3fb1c1a88ad1b0164efbfac16c43e31ddf15cfe8e33cc9",
+      "size": 9730
+    },
+    {
+      "path": "dash-dist/dash/UnreadWidget.mjs",
+      "hash": "85dfb20c3c110103b8493c072985d4f17045e0f974ef3107dc20f9848cd8f72e",
+      "size": 1253
+    },
+    {
+      "path": "dash-dist/style.css",
+      "hash": "cbb9a513f2a2ce22fda4a5f1d006e7bc14b434ee93c1071af428942661594f58",
+      "size": 3516
+    },
+    {
+      "path": "dash/locales/en.json",
+      "hash": "baf294d0ed039c94c6ebce47ba7b3d0c8d89c3a775bdbf8e60ad66413b78ccd0",
+      "size": 3056
+    },
+    {
+      "path": "dash/locales/errors.nl.json",
+      "hash": "21a379f14c0da34f6e882b002328843d08aaf2865e54b4ff8bcf07e33b72df1f",
+      "size": 1217
+    },
+    {
+      "path": "dash/locales/labels.nl.json",
+      "hash": "5eee5adf204d5c695fe0eb8dd66624dac6b2bb3a9142f7e642c07c08f88d141e",
+      "size": 2925
+    },
+    {
+      "path": "dash/locales/nl.json",
+      "hash": "b7b561543e3532a0ba24a5d750b2591ac140bd630bf011b45aa1f65a479cd43a",
+      "size": 3343
+    },
+    {
+      "path": "locales/en.json",
+      "hash": "1d6138c3c0ce848d9faea3ca859df9a4c5e4ea3c40305f668e408109f07a4d97",
+      "size": 2919
+    },
+    {
+      "path": "locales/nl.json",
+      "hash": "799cb4c9f9ab370bd6822faa0701ca976ab2819b88118458a1eb0656da6eedf8",
+      "size": 3150
+    },
+    {
+      "path": "migrations/0000_forms.sql",
+      "hash": "fbfc651c2480beb8bbae80acc0c2a5841cabd25f086b1c8ee3f577a5ccdc98e2",
+      "size": 11349
+    },
+    {
+      "path": "migrations/0001_read_and_notified_times.sql",
+      "hash": "d25883b3ea630ac3cab850672dabfd0c4c8166adc1450cd281350b7ac1a33a80",
+      "size": 261
+    },
+    {
+      "path": "migrations/0002_confirmation_and_challenges.sql",
+      "hash": "bd6a6b47b7fe29861c5b59133d3ac9be00c9f00114305edbb084678508795fb3",
+      "size": 702
+    },
+    {
+      "path": "migrations/meta/_journal.json",
+      "hash": "8eac1be4ac7485a04707478432332e3dd1be3001e6efd0b17a0a43f806b489d8",
+      "size": 505
+    },
+    {
+      "path": "migrations/meta/0000_snapshot.json",
+      "hash": "cf0ea1aa0434c56a23cb63fe4df10abbd13308618dc616559bdfd3056520a125",
+      "size": 39283
+    },
+    {
+      "path": "migrations/meta/0001_snapshot.json",
+      "hash": "20ce09fabf97fc62457aefad4b82c023ac6cb68cce27dc55658b87b203d71530",
+      "size": 39452
+    },
+    {
+      "path": "migrations/meta/0002_snapshot.json",
+      "hash": "d32a07bf953d2c240707239a7b7d069a92d5994bb073f3b6cb4fae73f49f0290",
+      "size": 41618
+    },
+    {
+      "path": "module.mjs",
+      "hash": "8aa8c78e02bdb266291f6d6c8c32e10114fb128d1fe5f16a25b031a821c89d89",
+      "size": 158655
+    },
+    {
+      "path": "shared/actions.ts",
+      "hash": "9d05b862750f9801b7c9b4653e62655058a349b520df009c75a94b0faab3f7d3",
+      "size": 953
+    },
+    {
+      "path": "shared/collections.ts",
+      "hash": "c23c43767700c4b46009b51e78f3bc91f6328dcb4c1c576c46ad97aa98f9e80e",
+      "size": 4822
+    },
+    {
+      "path": "shared/schema.ts",
+      "hash": "bee2d436485ad469f7bb7a74a5cdbd8c530aec494504073acdd209fca17a23a5",
+      "size": 9096
+    },
+    {
+      "path": "shared/settings.ts",
+      "hash": "1f352da63645631fa6a0655e88e564825b4681227f21ec4eef6391c429a820a6",
+      "size": 823
+    }
+  ],
+  "kind": "package",
+  "signature": {
+    "key": "main",
+    "value": "ixiNlCJWIAbWjPzj3QhyvTY92N/iLThI28EcFV3lllNj+7fGSMS29TZTZjJxmRLes6/k1bU75cBvlO4sHc13Aw=="
+  }
+}

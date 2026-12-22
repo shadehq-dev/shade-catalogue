@@ -1,0 +1,717 @@
+// module.ts
+import { lt as lt2 } from "drizzle-orm";
+import { defineModule } from "@shadestack/module-sdk/server";
+
+// server/import.ts
+import { and, eq, isNull, lt, or, sql as sql2 } from "drizzle-orm";
+import {
+  actAsTeamMember,
+  assertCan,
+  can,
+  checkEntryWrite,
+  createEntry,
+  csvCell,
+  endMemberRun,
+  enqueueJob,
+  entryTitle,
+  fieldFromText,
+  findEntriesBySlug,
+  forbidden,
+  getEntry,
+  getEntryText,
+  inTransaction,
+  isShadeError,
+  mediaIdsByFilename,
+  normalizeUuid,
+  parseInput,
+  notFound,
+  QueueHandBack,
+  readSiteSettings,
+  recordAudit,
+  roomForEntries,
+  saveEntry,
+  startMemberRun,
+  teamMemberIdOf,
+  teamMemberNames,
+  toIso,
+  toIsoOrNull,
+  trashedEntryIds,
+  validation as validation2
+} from "@shadestack/module-sdk/server";
+import { getCollection, isTranslatable } from "@shadestack/module-sdk/shared";
+
+// shared/import.ts
+import * as z from "zod";
+var IMPORT_MAX_BYTES = 5 * 1024 * 1024;
+var IMPORT_MAX_ROWS = 5e3;
+var IMPORT_BODY_LIMIT = 6 * 1024 * 1024;
+var IMPORT_ID_COLUMN = "id";
+var IMPORT_LOCALE_COLUMN = "locale";
+var Slug = z.string().min(1).max(100).regex(/^[a-z][a-z0-9-]*$/);
+var ImportInput = z.strictObject({
+  collection: Slug,
+  name: z.string().min(1).max(500),
+  text: z.string(),
+  locale: z.string().min(1).max(10).optional(),
+  /** Run: leave out the rows the dry run found errors in, instead of refusing the file. */
+  skipErrors: z.boolean().default(false)
+});
+var ExportQuery = z.strictObject({
+  collection: Slug,
+  locale: z.string().min(1).max(10).optional()
+});
+var importIssueOf = (issue2) => ({
+  field: issue2.path.replace(/^data\.?/, ""),
+  message: issue2.message,
+  ...issue2.key ? { key: issue2.key } : {},
+  ...issue2.params ? { params: issue2.params } : {}
+});
+
+// server/file.ts
+import { CsvSyntaxError, parseCsv, validation } from "@shadestack/module-sdk/server";
+function csvRows(text2) {
+  try {
+    return parseCsv(text2);
+  } catch (error) {
+    if (error instanceof CsvSyntaxError) throw validation({ key: "import.errors.csvQuote", params: { line: error.line } }, error.message);
+    throw error;
+  }
+}
+var blank = (cells) => cells.length === 1 && cells[0] === "";
+function readCsv(text2) {
+  const [header, ...rest] = csvRows(text2).filter((row) => !blank(row.cells));
+  const columns = (header?.cells ?? []).map((column) => column.trim());
+  const seen = /* @__PURE__ */ new Set();
+  for (const column of columns) {
+    if (seen.has(column)) throw validation({ key: "import.errors.columnTwice", params: { column } }, `The column "${column}" is in the header twice`);
+    seen.add(column);
+  }
+  if (rest.length > IMPORT_MAX_ROWS) throw validation({ key: "import.errors.tooManyRows", params: { max: IMPORT_MAX_ROWS } }, `A file has at most ${IMPORT_MAX_ROWS} rows`);
+  const rows = rest.map(({ line, cells }) => {
+    if (cells.length > columns.length) throw validation({ key: "import.errors.csvCells", params: { row: line } }, `Row ${line} has more cells than the header has columns`);
+    return { row: line, values: Object.fromEntries(columns.map((column, index2) => [column, cells[index2] ?? ""])) };
+  });
+  return { format: "csv", columns, rows };
+}
+function readJson(text2) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text2.startsWith("\uFEFF") ? text2.slice(1) : text2);
+  } catch {
+    throw validation({ key: "import.errors.jsonSyntax" }, "The file is not valid JSON");
+  }
+  if (!Array.isArray(parsed) || parsed.some((item) => !item || typeof item !== "object" || Array.isArray(item))) {
+    throw validation({ key: "import.errors.jsonShape" }, "A JSON file holds an array of objects, one per entry");
+  }
+  if (parsed.length > IMPORT_MAX_ROWS) throw validation({ key: "import.errors.tooManyRows", params: { max: IMPORT_MAX_ROWS } }, `A file has at most ${IMPORT_MAX_ROWS} rows`);
+  const columns = [...new Set(parsed.flatMap((item) => Object.keys(item)))];
+  return { format: "json", columns, rows: parsed.map((values, index2) => ({ row: index2 + 1, values })) };
+}
+function readImportFile(name, text2) {
+  if (new TextEncoder().encode(text2).byteLength > IMPORT_MAX_BYTES) throw validation({ key: "import.errors.tooLarge", params: { mb: IMPORT_MAX_BYTES / 1024 / 1024 } }, "A file is at most 5 MB");
+  const format = /\.csv$/i.test(name) ? "csv" : /\.json$/i.test(name) ? "json" : null;
+  if (!format) throw validation({ key: "import.errors.format" }, "Choose a .csv or .json file");
+  const file = format === "csv" ? readCsv(text2) : readJson(text2);
+  if (!file.rows.length) throw validation({ key: "import.errors.empty" }, "The file has no rows to import");
+  return file;
+}
+
+// server/imports.sql.ts
+import { sql } from "drizzle-orm";
+import { check, index, integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { teamMemberReference } from "@shadestack/module-sdk/server";
+var importRuns = pgTable("import_runs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  /** The collection's slug. */
+  collection: text("collection").notNull(),
+  fileName: text("file_name").notNull(),
+  format: text("format").notNull(),
+  /** The language of rows without a `locale` cell; null: the default language. */
+  locale: text("locale"),
+  /** The file's columns in its order, for the CSV of the rows that were skipped or failed. */
+  columns: jsonb("columns").$type().notNull(),
+  /** The rows to save, as the file has them; emptied when the import ends. */
+  rows: jsonb("rows").$type().notNull(),
+  /** How many rows there were to save, and how many are done (the next row to save is `rows[done]`). */
+  total: integer("total").notNull(),
+  done: integer("done").notNull().default(0),
+  /** Batches done: a queued batch for another number is stale and skipped. */
+  batches: integer("batches").notNull().default(0),
+  created: integer("created").notNull().default(0),
+  updated: integer("updated").notNull().default(0),
+  unchanged: integer("unchanged").notNull().default(0),
+  skipped: integer("skipped").notNull().default(0),
+  failed: integer("failed").notNull().default(0),
+  /** The rows left out at the start (`skipped`) and those that could not be saved (`failed`), with their values and why. */
+  problems: jsonb("problems").$type().notNull().default(sql`'[]'::jsonb`),
+  /** `running`, `done`, or `failed` (the job gave up; `error` says why). */
+  status: text("status").notNull().default("running"),
+  error: text("error"),
+  /** When a batch took the import: another try waits until this is old (a batch that stopped). */
+  claimedAt: timestamp("claimed_at", { withTimezone: true }),
+  /** SHADE's member run the rows are saved under (`startMemberRun`); ended with the import. */
+  memberRun: uuid("member_run").notNull(),
+  createdBy: teamMemberReference("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true })
+}, (t) => [
+  check("import_runs_status_check", sql`${t.status} in ('running', 'done', 'failed')`),
+  index("import_runs_collection_idx").on(t.collection, t.createdAt)
+]);
+
+// server/import.ts
+var IMPORT_BATCH = 100;
+var IMPORT_CLAIM_MS = 2 * 6e4;
+var HAND_BACK_MS = 15e3;
+var plural = (target) => target.config.labels.plural.toLowerCase();
+var singular = (target) => target.config.labels.singular.toLowerCase();
+function columnsOf(target, file) {
+  const fields = [];
+  const ignored = [];
+  for (const name of file.columns) {
+    if (name === IMPORT_ID_COLUMN || name === IMPORT_LOCALE_COLUMN) continue;
+    const field = target.fields.find((candidate) => candidate.name === name);
+    if (!field) ignored.push({ column: name, reason: "unknown" });
+    else if (file.format === "csv" && !fieldFromText(field)) ignored.push({ column: name, reason: "nested" });
+    else fields.push([name, field]);
+  }
+  return { fields, ignored };
+}
+var issue = (field, key, message, params) => ({ field, message, key: `import.errors.${key}`, ...params ? { params } : {} });
+function planRow(columns, format, fileRow, languages, chosen) {
+  const { values } = fileRow;
+  const issues = [];
+  const cellText = (value) => typeof value === "string" ? value.trim() : value === null || value === void 0 ? "" : null;
+  const idText = cellText(values[IMPORT_ID_COLUMN]);
+  if (idText === null) issues.push(issue(IMPORT_ID_COLUMN, "idText", "An id is text"));
+  const localeText = cellText(values[IMPORT_LOCALE_COLUMN]);
+  const locale = localeText || chosen || languages.default;
+  if (!languages.codes.has(locale)) issues.push(issue(IMPORT_LOCALE_COLUMN, "unknownLanguage", `"${String(locale)}" is not one of the site's languages`, { language: String(locale) }));
+  const data = {};
+  for (const [name, field] of columns.fields) {
+    if (!(name in values)) continue;
+    const value = values[name];
+    data[field.name] = format === "csv" ? value === "" ? null : fieldFromText(field)(String(value)) : value;
+  }
+  return { row: fileRow.row, values, locale: locale === languages.default ? void 0 : locale, id: idText || null, target: null, data, issues };
+}
+async function bySlug(ctx, slug, slugs, locale) {
+  try {
+    return await findEntriesBySlug(ctx, slug, slugs, locale ? { locale } : {});
+  } catch (error) {
+    if (isShadeError(error) && error.code === "FORBIDDEN") return /* @__PURE__ */ new Map();
+    throw error;
+  }
+}
+async function resolveReferences(ctx, target, rows) {
+  for (const field of target.fields) {
+    if (field.kind === "relation") {
+      const to = getCollection(field.to);
+      const named = (value) => typeof value === "string" && value !== "" && !normalizeUuid(value);
+      const wanted = rows.flatMap((row) => [row.data[field.name]].flat().filter(named));
+      if (!to?.slugField || !wanted.length) continue;
+      const found = await bySlug(ctx, field.to, wanted);
+      const item = to.labels.singular.toLowerCase();
+      for (const row of rows) {
+        const lookUp = (value2) => {
+          if (!named(value2)) return value2;
+          const ids = found.get(value2) ?? [];
+          if (ids.length > 1) row.issues.push(issue(field.name, "entryAmbiguous", `Several ${item} entries have the slug "${value2}": give its id`, { item, value: value2 }));
+          if (!ids.length) row.issues.push(issue(field.name, "entryNotFound", `No ${item} has the slug "${value2}"`, { item, value: value2 }));
+          return ids[0] ?? value2;
+        };
+        const value = row.data[field.name];
+        if (value === void 0 || value === null) continue;
+        row.data[field.name] = Array.isArray(value) ? value.map(lookUp) : lookUp(value);
+      }
+    } else if (field.kind === "image" || field.kind === "file") {
+      const nameOf = (value) => {
+        const id = typeof value === "string" ? value : value && typeof value === "object" ? value.mediaId : void 0;
+        return typeof id === "string" && id !== "" && !normalizeUuid(id) ? id : null;
+      };
+      for (const row of rows) if (typeof row.data[field.name] === "string") row.data[field.name] = { mediaId: row.data[field.name] };
+      const wanted = rows.map((row) => nameOf(row.data[field.name])).filter((name) => name !== null);
+      if (!wanted.length) continue;
+      const byName = await mediaIdsByFilename(ctx.db, wanted);
+      for (const row of rows) {
+        const name = nameOf(row.data[field.name]);
+        if (name === null) continue;
+        const ids = byName.get(name) ?? [];
+        if (ids.length > 1) row.issues.push(issue(field.name, "fileAmbiguous", `Several files are named "${name}": give its id`, { value: name }));
+        else if (!ids.length) row.issues.push(issue(field.name, "fileNotFound", `No file named "${name}" in the media library`, { value: name }));
+        else row.data[field.name] = { ...row.data[field.name], mediaId: ids[0] };
+      }
+    }
+  }
+}
+async function entryOf(ctx, target, id) {
+  try {
+    const entry = await getEntry(ctx, target.slug, id);
+    return { id, title: entryTitle(target.slug, entry.data) || null };
+  } catch (error) {
+    if (isShadeError(error) && error.code === "NOT_FOUND") return null;
+    throw error;
+  }
+}
+async function matchRows(ctx, target, rows) {
+  const item = singular(target);
+  const byId = rows.filter((row) => row.id !== null);
+  const ids = [...new Set(byId.map((row) => normalizeUuid(row.id)).filter((id) => id !== null))];
+  const trashed = await trashedEntryIds(ctx.db, target.slug, ids);
+  const found = /* @__PURE__ */ new Map();
+  for (const id of ids) {
+    if (trashed.has(id)) continue;
+    const entry = await entryOf(ctx, target, id);
+    if (entry) found.set(id, entry);
+  }
+  for (const row of byId) {
+    const id = normalizeUuid(row.id);
+    if (id && trashed.has(id)) row.issues.push(issue(IMPORT_ID_COLUMN, "inTrash", `This ${item} is in the trash: restore it first`, { item }));
+    else if (!id || !found.has(id)) row.issues.push(issue(IMPORT_ID_COLUMN, "idNotFound", `No ${item} with this id`, { item }));
+    else row.target = found.get(id);
+  }
+  const slugField = target.config.slugField;
+  const named = slugField ? rows.filter((row) => row.id === null && typeof row.data[slugField] === "string" && row.data[slugField] !== "") : [];
+  if (slugField && named.length) {
+    const byLocale = /* @__PURE__ */ new Map();
+    for (const locale of new Set(named.map((row) => row.locale))) {
+      byLocale.set(locale, await bySlug(ctx, target.slug, named.filter((row) => row.locale === locale).map((row) => row.data[slugField]), locale));
+    }
+    for (const row of named) {
+      const slug = row.data[slugField];
+      const candidates = byLocale.get(row.locale)?.get(slug) ?? [];
+      if (candidates.length > 1) {
+        row.issues.push(issue(slugField, "slugAmbiguous", `Several ${item} entries have the slug "${slug}": give the id`, { item, value: slug }));
+        continue;
+      }
+      if (!candidates.length) continue;
+      const entry = await entryOf(ctx, target, candidates[0]);
+      if (!entry) continue;
+      row.target = entry;
+      row.data = Object.fromEntries(Object.entries(row.data).filter(([name]) => name !== slugField));
+    }
+  }
+  for (const row of rows) {
+    if (row.locale && !row.target && !row.issues.length) row.issues.push(issue("", "languageNeedsEntry", "A row in another language is the text of an entry: give its id or slug"));
+  }
+}
+async function writeInput(ctx, target, row) {
+  if (!row.target) return { data: row.data, baseVersionId: null };
+  let entry;
+  try {
+    entry = await getEntry(ctx, target.slug, row.target.id);
+  } catch (error) {
+    if (isShadeError(error) && error.code === "NOT_FOUND") return null;
+    throw error;
+  }
+  const baseVersionId = entry.meta.latestVersionId ?? null;
+  if (!row.locale) return { data: { ...entry.data, ...row.data }, baseVersionId };
+  for (const name of Object.keys(row.data)) {
+    const field = target.fields.find((candidate) => candidate.name === name);
+    if (!isTranslatable(field)) row.issues.push(issue(name, "notTranslatable", "This field has no text per language: import it in the default language", { field: field.label }));
+  }
+  return { data: { ...await getEntryText(ctx, target.slug, row.target.id, row.locale), ...row.data }, baseVersionId };
+}
+function issuesOf(error) {
+  if (!isShadeError(error)) throw error;
+  if (error.issues?.length) return error.issues.map(importIssueOf);
+  return [{ field: "", message: error.message, ...error.key ? { key: error.key } : {}, ...error.params ? { params: error.params } : {} }];
+}
+function importTarget(ctx, slug) {
+  const config = getCollection(slug);
+  if (!config) throw notFound({ key: "import.errors.collectionNotFound" }, "Collection not found");
+  const target = { slug, config, fields: config.fields };
+  assertCan(ctx.actor, `collections.${slug}.read`);
+  const mayCreate = can(ctx.actor, `collections.${slug}.create`);
+  const mayUpdate = can(ctx.actor, `collections.${slug}.update`);
+  if (!mayCreate && !mayUpdate) throw forbidden({ key: "import.errors.forbidden", params: { items: plural(target) } }, `Your role may not create or change ${plural(target)}`);
+  if (config.singleton) throw validation2({ key: "import.errors.singleton", params: { item: config.labels.singular } }, `${config.labels.singular} is a single entry: there is nothing to import into`);
+  if (config.drafts === false) throw validation2({ key: "import.errors.noDrafts", params: { items: config.labels.plural } }, `${config.labels.plural} have no drafts: every save is live at once, so they can't be imported`);
+  return { target, mayCreate, mayUpdate };
+}
+async function languagesOf(ctx) {
+  const { languages } = await readSiteSettings(ctx.db);
+  return { default: languages.default, codes: /* @__PURE__ */ new Set([languages.default, ...languages.others.map((other) => other.code)]) };
+}
+async function prepareRows(ctx, target, columns, format, rows, chosen) {
+  const languages = await languagesOf(ctx);
+  const planned = rows.map((row) => planRow(columns, format, row, languages, chosen));
+  await resolveReferences(ctx, target, planned);
+  await matchRows(ctx, target, planned);
+  return planned;
+}
+async function checkRows(ctx, slug, file, chosen) {
+  const { target, mayCreate, mayUpdate } = importTarget(ctx, slug);
+  if (chosen !== void 0 && !(await languagesOf(ctx)).codes.has(chosen)) {
+    throw validation2({ key: "import.errors.unknownLanguage", params: { language: chosen } }, `"${chosen}" is not one of the site's languages`);
+  }
+  const columns = columnsOf(target, file);
+  const planned = await prepareRows(ctx, target, columns, file.format, file.rows, chosen);
+  const items = plural(target);
+  const seen = /* @__PURE__ */ new Map();
+  const results = [];
+  const creates = [];
+  for (const row of planned) {
+    if (!row.issues.length && (row.target ? !mayUpdate : !mayCreate)) {
+      row.issues.push(row.target ? issue("", "mayNotUpdate", `Your role may not change ${items}`, { items }) : issue("", "mayNotCreate", `Your role may not create ${items}`, { items }));
+    }
+    let title = null;
+    if (!row.issues.length) {
+      const input = await writeInput(ctx, target, row);
+      if (!input) row.issues.push(issue(IMPORT_ID_COLUMN, "entryGone", "This entry no longer exists"));
+      else if (!row.issues.length) {
+        try {
+          const data = await checkEntryWrite(ctx, slug, row.target?.id ?? null, { data: input.data, ...row.locale ? { locale: row.locale } : {} });
+          title = row.locale ? row.target?.title ?? null : entryTitle(slug, data) || null;
+          for (const field of target.fields) {
+            const value = data[field.name];
+            if (!field.unique || row.locale || value === null || value === void 0 || value === "") continue;
+            const key = `${field.name}\0${String(value)}`;
+            const first = seen.get(key);
+            if (first && first.entry !== null && first.entry === row.target?.id) continue;
+            if (first) row.issues.push(issue(field.name, "uniqueInFile", `Row ${first.row} of the file already has this ${field.label.toLowerCase()}`, { row: first.row, field: field.label.toLowerCase() }));
+            else seen.set(key, { row: row.row, entry: row.target?.id ?? null });
+          }
+        } catch (error) {
+          row.issues.push(...issuesOf(error));
+        }
+      }
+    }
+    if (!row.issues.length && !row.target) creates.push(row);
+    results.push(row.issues.length ? { row: row.row, action: "error", issues: row.issues } : row.target ? { row: row.row, action: "update", entry: row.target, title } : { row: row.row, action: "create", title });
+  }
+  await limitCreates(ctx, creates, results);
+  const totals = { create: 0, update: 0, error: 0 };
+  for (const result of results) totals[result.action]++;
+  return { rows: results, ignoredColumns: columns.ignored, totals };
+}
+async function limitCreates(ctx, creates, results) {
+  const { room, refusal } = await roomForEntries(ctx, creates.length);
+  if (!refusal) return;
+  const refused = issuesOf(refusal)[0];
+  for (const row of creates.slice(room)) {
+    const index2 = results.findIndex((result) => result.row === row.row);
+    results[index2] = { row: row.row, action: "error", issues: [refused] };
+  }
+}
+async function checkImport(ctx, input) {
+  const { collection, name, text: text2, locale } = parseInput(ImportInput, input);
+  importTarget(ctx, collection);
+  return checkRows(ctx, collection, readImportFile(name, text2), locale);
+}
+function describeTarget(ctx, slug) {
+  const config = typeof slug === "string" ? getCollection(slug) : void 0;
+  if (!config || typeof slug !== "string") throw notFound({ key: "import.errors.collectionNotFound" }, "Collection not found");
+  assertCan(ctx.actor, `collections.${slug}.read`);
+  const list = !config.singleton;
+  return {
+    slug,
+    labels: { singular: config.labels.singular, plural: config.labels.plural },
+    mayImport: list && config.drafts !== false && (can(ctx.actor, `collections.${slug}.create`) || can(ctx.actor, `collections.${slug}.update`)),
+    mayExport: list
+  };
+}
+async function startImport(ctx, input) {
+  const { collection, name, text: text2, locale, skipErrors } = parseInput(ImportInput, input);
+  const { target } = importTarget(ctx, collection);
+  const file = readImportFile(name, text2);
+  const check2 = await checkRows(ctx, collection, file, locale);
+  const errors = check2.rows.filter((row) => row.action === "error");
+  if (errors.length && !skipErrors) throw validation2({ key: "import.errors.rowsWithErrors", params: { count: errors.length } }, `Rows with errors: ${errors.length}. Correct them, or skip them.`);
+  const failing = new Map(errors.map((row) => [row.row, row]));
+  const rows = file.rows.filter((row) => !failing.has(row.row));
+  if (!rows.length) throw validation2({ key: "import.errors.nothingToImport" }, "No row can be imported");
+  const problems = file.rows.filter((row) => failing.has(row.row)).map((row) => ({ row: row.row, outcome: "skipped", issues: failing.get(row.row).issues, values: row.values }));
+  const fileName = name.slice(0, 200);
+  const record = await inTransaction(ctx, async (tx) => {
+    const memberRun = await startMemberRun(tx);
+    const [created] = await tx.db.insert(importRuns).values({
+      collection,
+      fileName,
+      format: file.format,
+      locale: locale ?? null,
+      columns: file.columns,
+      rows,
+      total: rows.length,
+      skipped: problems.length,
+      problems,
+      memberRun,
+      createdBy: teamMemberIdOf(ctx)
+    }).returning();
+    await enqueueJob(tx, "batch", { id: created.id, batches: 0 }, { key: `import:${created.id}` });
+    await recordAudit(tx.db, tx, {
+      action: "import.start",
+      targetType: "import-run",
+      targetId: created.id,
+      summary: `Started importing ${rows.length} ${plural(target)} from "${fileName}"${problems.length ? ` (${problems.length} row(s) with errors skipped)` : ""}`,
+      meta: { collection, rows: rows.length, skipped: problems.length, format: file.format }
+    });
+    return created;
+  });
+  return viewOf(record, ctx.actor ? { id: ctx.actor.id, name: ctx.actor.name } : null);
+}
+async function saveRow(as, target, row) {
+  if (row.issues.length) return { failed: row.issues };
+  const input = await writeInput(as, target, row);
+  if (!input) return { failed: [issue(IMPORT_ID_COLUMN, "entryGone", "This entry no longer exists")] };
+  if (row.issues.length) return { failed: row.issues };
+  try {
+    if (!row.target) {
+      await createEntry(as, target.slug, { data: input.data, note: "Imported" });
+      return "created";
+    }
+    const saved = await saveEntry(as, target.slug, row.target.id, { data: input.data, baseVersionId: input.baseVersionId, note: "Imported", ...row.locale ? { locale: row.locale } : {} });
+    return saved.meta.latestVersionId === input.baseVersionId ? "unchanged" : "updated";
+  } catch (error) {
+    return { failed: issuesOf(error) };
+  }
+}
+var errorText = (error) => (error instanceof Error ? error.message : String(error)).slice(0, 500);
+async function finishImport(ctx, id, error) {
+  const [ended] = await ctx.db.update(importRuns).set({ status: error ? "failed" : "done", error, rows: [], claimedAt: null, finishedAt: /* @__PURE__ */ new Date() }).where(and(eq(importRuns.id, id), eq(importRuns.status, "running"))).returning({ memberRun: importRuns.memberRun });
+  if (ended) await endMemberRun(ctx, ended.memberRun);
+}
+async function asMember(ctx, record) {
+  try {
+    return await actAsTeamMember(ctx, record.memberRun);
+  } catch (error) {
+    if (isShadeError(error) && error.code === "FORBIDDEN") return error.message;
+    throw error;
+  }
+}
+async function runBatch(ctx, job, signal) {
+  const now = /* @__PURE__ */ new Date();
+  const stale = new Date(now.getTime() - IMPORT_CLAIM_MS);
+  const [record] = await ctx.db.update(importRuns).set({ claimedAt: now }).where(and(eq(importRuns.id, job.id), eq(importRuns.batches, job.batches), eq(importRuns.status, "running"), or(isNull(importRuns.claimedAt), lt(importRuns.claimedAt, stale)))).returning();
+  if (!record) {
+    const [claimed] = await ctx.db.select({ id: importRuns.id }).from(importRuns).where(and(eq(importRuns.id, job.id), eq(importRuns.batches, job.batches), eq(importRuns.status, "running")));
+    if (claimed) throw new QueueHandBack(HAND_BACK_MS, `The import ${job.id} runs a batch elsewhere; tried again later`);
+    return;
+  }
+  const config = getCollection(record.collection);
+  if (!config) return finishImport(ctx, record.id, "The collection no longer exists");
+  const target = { slug: record.collection, config, fields: config.fields };
+  const first = await asMember(ctx, record);
+  if (typeof first === "string") return finishImport(ctx, record.id, first);
+  const format = record.format;
+  const columns = columnsOf(target, { format, columns: record.columns });
+  const batch = record.rows.slice(record.done, record.done + IMPORT_BATCH);
+  const planned = await prepareRows(first, target, columns, format, batch, record.locale ?? void 0);
+  for (const row of planned) {
+    if (signal.aborted) {
+      await ctx.db.update(importRuns).set({ claimedAt: null }).where(and(eq(importRuns.id, record.id), eq(importRuns.claimedAt, now)));
+      signal.throwIfAborted();
+    }
+    const as = await asMember(ctx, record);
+    if (typeof as === "string") return finishImport(ctx, record.id, as);
+    const outcome = await saveRow(as, target, row);
+    const counts = outcome === "created" ? { created: sql2`${importRuns.created} + 1` } : outcome === "updated" ? { updated: sql2`${importRuns.updated} + 1` } : outcome === "unchanged" ? { unchanged: sql2`${importRuns.unchanged} + 1` } : { failed: sql2`${importRuns.failed} + 1`, problems: sql2`${importRuns.problems} || ${JSON.stringify([{ row: row.row, outcome: "failed", issues: outcome.failed, values: row.values }])}::jsonb` };
+    const kept = await ctx.db.update(importRuns).set({ done: sql2`${importRuns.done} + 1`, ...counts }).where(and(eq(importRuns.id, record.id), eq(importRuns.claimedAt, now))).returning({ id: importRuns.id });
+    if (!kept.length) return;
+  }
+  await inTransaction(ctx, async (tx) => {
+    const [current] = await tx.db.update(importRuns).set({ batches: record.batches + 1, claimedAt: null }).where(and(eq(importRuns.id, record.id), eq(importRuns.claimedAt, now))).returning();
+    if (!current) return;
+    if (current.done >= current.total) return finishImport(tx, current.id, null);
+    await enqueueJob(tx, "batch", { id: current.id, batches: current.batches }, { key: `import:${current.id}` });
+  });
+}
+var giveUpBatch = (ctx, job, error) => finishImport(ctx, job.id, errorText(error));
+function viewOf(record, createdBy) {
+  return {
+    id: record.id,
+    collection: record.collection,
+    collectionName: getCollection(record.collection)?.labels.plural ?? record.collection,
+    fileName: record.fileName,
+    status: record.status,
+    total: record.total,
+    done: record.done,
+    created: record.created,
+    updated: record.updated,
+    unchanged: record.unchanged,
+    skipped: record.skipped,
+    failed: record.failed,
+    problems: record.problems.map(({ row, outcome, issues }) => ({ row, outcome, issues })),
+    error: record.error,
+    createdBy,
+    createdAt: toIso(record.createdAt),
+    finishedAt: toIsoOrNull(record.finishedAt)
+  };
+}
+async function readImport(ctx, id) {
+  const key = normalizeUuid(id);
+  const [record] = key ? await ctx.db.select().from(importRuns).where(eq(importRuns.id, key)) : [];
+  if (!record) throw notFound({ key: "import.errors.notFound" }, "Import not found");
+  assertCan(ctx.actor, `collections.${record.collection}.read`);
+  if (ctx.actor?.role !== "admin" && record.createdBy !== ctx.actor?.id) throw notFound({ key: "import.errors.notFound" }, "Import not found");
+  return record;
+}
+async function getImport(ctx, id) {
+  const record = await readImport(ctx, id);
+  const name = record.createdBy ? (await teamMemberNames(ctx.db, [record.createdBy])).get(record.createdBy) : void 0;
+  return viewOf(record, record.createdBy && name !== void 0 ? { id: record.createdBy, name } : null);
+}
+async function importProblemsCsv(ctx, id) {
+  const record = await readImport(ctx, id);
+  const cell = (value) => value === null || value === void 0 ? "" : csvCell(typeof value === "string" ? value : JSON.stringify(value));
+  const header = ["row", ...record.columns, "errors"];
+  const lines = [...record.problems].sort((a, b) => a.row - b.row).map((problem) => [
+    String(problem.row),
+    ...record.columns.map((name) => cell(problem.values[name])),
+    cell(problem.issues.map((found) => found.field ? `${found.field}: ${found.message}` : found.message).join("; "))
+  ].join(","));
+  return { collection: record.collection, csv: `\uFEFF${[header.map((name) => cell(name)).join(","), ...lines].map((line) => `${line}\r
+`).join("")}` };
+}
+
+// server/export.ts
+import { assertCan as assertCan2, csvCell as csvCell2, fieldToText, getEntryText as getEntryText2, listEntries, notFound as notFound2, parseInput as parseInput2, readSiteSettings as readSiteSettings2, validation as validation3 } from "@shadestack/module-sdk/server";
+import { getCollection as getCollection2, isTranslatable as isTranslatable2 } from "@shadestack/module-sdk/shared";
+var PAGE = 100;
+async function entriesCsv(ctx, query) {
+  const { collection, locale } = parseInput2(ExportQuery, query);
+  const config = getCollection2(collection);
+  if (!config) throw notFound2({ key: "import.errors.collectionNotFound" }, "Collection not found");
+  assertCan2(ctx.actor, `collections.${collection}.read`);
+  if (config.singleton) throw validation3({ key: "import.errors.singletonExport", params: { item: config.labels.singular } }, `${config.labels.singular} is a single entry: there is no list to export`);
+  const { languages } = await readSiteSettings2(ctx.db);
+  const codes = [languages.default, ...languages.others.map((other) => other.code)];
+  if (locale !== void 0 && !codes.includes(locale)) throw validation3({ key: "import.errors.unknownLanguage", params: { language: locale } }, `"${locale}" is not one of the site's languages`);
+  const translation = locale !== void 0 && locale !== languages.default ? locale : void 0;
+  const written = (field) => fieldToText(field) !== null && (translation === void 0 || isTranslatable2(field));
+  const rows = [];
+  let fields = null;
+  for (let page = 1; ; page++) {
+    const { items, total } = await listEntries(ctx, collection, { page, perPage: PAGE, sort: "createdAt" });
+    fields ??= config.fields.filter((field) => written(field) && (!items.length || items.some((item) => field.name in item.data)));
+    for (const item of items) {
+      const data = translation === void 0 ? item.data : await getEntryText2(ctx, collection, item.id, translation);
+      rows.push([
+        csvCell2(item.id),
+        csvCell2(translation ?? ""),
+        ...fields.map((field) => {
+          const value = data[field.name];
+          return value === null || value === void 0 ? "" : csvCell2(fieldToText(field)(value));
+        })
+      ].join(","));
+    }
+    if (page * PAGE >= total) break;
+  }
+  const header = [IMPORT_ID_COLUMN, IMPORT_LOCALE_COLUMN, ...(fields ?? []).map((field) => field.name)].map((name) => csvCell2(name)).join(",");
+  return {
+    fileName: `${collection}${translation ? `-${translation}` : ""}.csv`,
+    csv: `\uFEFF${[header, ...rows].map((line) => `${line}\r
+`).join("")}`
+  };
+}
+
+// server/routes.ts
+var csvFile = (fileName, csv) => new Response(csv, {
+  headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${fileName.replace(/[^\w.-]/g, "_")}"` }
+});
+var routes = [
+  {
+    // What the screen shows of a collection (`?collection=<slug>`): its names, and what the member may do with it.
+    method: "GET",
+    path: "/collection",
+    handler: async (ctx, request) => describeTarget(ctx, request.query.collection)
+  },
+  {
+    // The dry run: per row a new draft, an update of which entry, or what is wrong. Writes nothing.
+    method: "POST",
+    path: "/check",
+    bodyLimit: IMPORT_BODY_LIMIT,
+    rateLimit: { limit: 30, windowMs: 6e4, key: "ip" },
+    handler: (ctx, request) => checkImport(ctx, request.body)
+  },
+  {
+    // Starts the import (checked again), saved by the module's job; answers the import to follow.
+    method: "POST",
+    path: "/imports",
+    bodyLimit: IMPORT_BODY_LIMIT,
+    rateLimit: { limit: 10, windowMs: 6e4, key: "ip" },
+    handler: (ctx, request) => startImport(ctx, request.body)
+  },
+  {
+    method: "GET",
+    path: "/imports/:id",
+    handler: (ctx, request) => getImport(ctx, request.params.id ?? "")
+  },
+  {
+    // The rows it skipped or could not save, with why, as CSV.
+    method: "GET",
+    path: "/imports/:id/problems.csv",
+    handler: async (ctx, request) => {
+      const { collection, csv } = await importProblemsCsv(ctx, request.params.id ?? "");
+      return csvFile(`${collection}-import-problems.csv`, csv);
+    }
+  },
+  {
+    // A collection's entries as CSV (`?collection=<slug>&locale=<code>`), which goes back in through an import.
+    method: "GET",
+    path: "/export.csv",
+    rateLimit: { limit: 30, windowMs: 6e4, key: "ip" },
+    handler: async (ctx, request) => {
+      const { fileName, csv } = await entriesCsv(ctx, request.query);
+      return csvFile(fileName, csv);
+    }
+  }
+];
+
+// module.ts
+var module_default = defineModule({
+  name: "import",
+  version: "0.1.0",
+  shade: "^0.1.0-next.0",
+  description: "Imports a CSV or JSON file into a collection as drafts, after a check of every row, and exports a collection as CSV.",
+  // What it may do (SHADE decision 0011): its admin routes, and its job that saves an import's rows a batch at a time.
+  // The job's data is only the import's id and batch number: the rows wait in its own table.
+  capabilities: {
+    http: {},
+    queue: { queues: { batch: { retries: 5, backoffMs: 3e4, concurrency: 1, timeoutMs: 55e3 } }, data: { purpose: "import.privacy.batches", personal: "none" } }
+  },
+  db: {
+    tables: { importRuns },
+    migrationsFolder: "migrations"
+  },
+  server: { routes },
+  jobs: [{
+    name: "batch",
+    run: (ctx, data, { signal }) => runBatch(ctx, data, signal),
+    giveUp: (ctx, data, error) => giveUpBatch(ctx, data, error)
+  }],
+  dash: {
+    locales: "dash/locales",
+    pages: [
+      { path: "/modules/import/collection", name: "import-collection", file: "dash/CollectionPage.vue" },
+      { path: "/modules/import/result", name: "import-result", file: "dash/ResultPage.vue" }
+    ],
+    // On every collection's list: its import and its CSV (the page shows what the member may do).
+    listActions: [
+      { label: "import.listAction", icon: "i-lucide-file-up", to: "/modules/import/collection" }
+    ]
+  },
+  // A finished import, with the rows it skipped or could not save (what was in the file) and who started it, goes 30
+  // days after it ended (SHADE decision 0017). One still running stays.
+  retention: [
+    {
+      key: "imports",
+      label: "import.retention.imports",
+      help: "import.retention.importsHelp",
+      defaultDays: 30,
+      minDays: 1,
+      purge: async (db, before) => (await db.delete(importRuns).where(lt2(importRuns.finishedAt, before)).returning({ id: importRuns.id })).length
+    }
+  ]
+});
+export {
+  ExportQuery,
+  IMPORT_BODY_LIMIT,
+  IMPORT_ID_COLUMN,
+  IMPORT_LOCALE_COLUMN,
+  IMPORT_MAX_BYTES,
+  IMPORT_MAX_ROWS,
+  ImportInput,
+  module_default as default,
+  importIssueOf
+};

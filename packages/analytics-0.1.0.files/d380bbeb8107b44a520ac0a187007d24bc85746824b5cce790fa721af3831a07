@@ -1,0 +1,124 @@
+{
+  "analytics": {
+    "plugin": {
+      "title": "Analytics",
+      "description": "Page views without cookies: of the site, and of other sites with a script tag."
+    },
+    "sidebar": "Analytics",
+    "title": "Analytics",
+    "period": "Period",
+    "days": "Last {count} days",
+    "intro": "SHADE counts page views itself: no cookies, no IP addresses stored, nothing shared with other companies, so no cookie banner is needed for it. Visitors are recognised within one day only. Browsers that ask not to be tracked are not counted. Counting stops when the module is switched off; the counts stay.",
+    "views": "Page views",
+    "visitors": "Visitors",
+    "visitorsHelp": "Counted per day and added up: someone who comes back on another day counts again.",
+    "viewsShort": "views",
+    "perDay": "Per day",
+    "dailyTable": {
+      "caption": "Page views and visitors per day",
+      "day": "Day"
+    },
+    "pages": "Most visited pages",
+    "page": "Page",
+    "empty": "No page views counted in this period.",
+    "referrers": "Came from",
+    "noReferrers": "No other sites linked here in this period.",
+    "paths": {
+      "title": "From page to page",
+      "intro": "Which page visitors opened next, from the page that linked to it on this site.",
+      "from": "From",
+      "to": "To",
+      "empty": "No visits from one page to another in this period."
+    },
+    "campaigns": {
+      "title": "Campaigns",
+      "empty": "No page views with campaign parameters (utm_source, utm_medium, utm_campaign) in this period.",
+      "none": "(none)",
+      "source": "Source / medium"
+    },
+    "sites": {
+      "own": "This website",
+      "pick": "Site",
+      "title": "Other sites",
+      "intro": "Count the page views of your other websites here too, without cookies. Add a site, then paste its script tag into every page of it. Only views sent from that address count.",
+      "new": "Add a site",
+      "name": "Name",
+      "address": "Address",
+      "add": "Add",
+      "added": "Counting {name}",
+      "addFailed": "Could not add the site",
+      "copyFailed": "Could not copy: select the script tag and copy it yourself.",
+      "remove": "Stop counting {name}",
+      "removeTitle": "Stop counting {name}?",
+      "removeDescription": "Its counts are deleted. The script tag on that site then does nothing.",
+      "lastHit": "Last page view: {when}",
+      "noHits": "No page views yet",
+      "delete": "Stop and delete",
+      "removed": "{name} removed",
+      "removeFailed": "Could not remove the site",
+      "cancel": "Cancel",
+      "snippet": "Script tag for {name}"
+    },
+    "goals": {
+      "title": "Goals",
+      "intro": "How often visitors did something that matters on a page, such as clicking “Get started” or sending the contact form. Add a goal here, then let the site send its name when it happens. Names not added here are refused. Only the count per day and page is kept, nothing about who.",
+      "none": "No goals yet.",
+      "new": "Add a goal",
+      "name": "Name",
+      "nameHelp": "What the site sends: lower case letters, digits and dashes, such as contact-sent.",
+      "added": "Counting {name}",
+      "addFailed": "Could not add the goal",
+      "remove": "Stop counting {name}",
+      "removeTitle": "Stop counting {name}?",
+      "removeDescription": "Its counts are deleted, for every site. The site's calls with this name are refused from then on.",
+      "delete": "Stop and delete",
+      "removed": "{name} removed",
+      "removeFailed": "Could not remove the goal",
+      "details": "Pages and days",
+      "times": "times",
+      "pagesCaption": "Pages where {name} was reached",
+      "daysCaption": "Days on which {name} was reached"
+    },
+    "retention": {
+      "visitors": "Analytics: recognising a visitor",
+      "visitorsHelp": "Visitors are recognised for one day only; the next day nothing is left that links visits to them.",
+      "counts": "Analytics: page views and what is counted with them per day",
+      "countsHelp": "Counts only, no visitors. Counted from the day itself."
+    },
+    "widgets": {
+      "visits": "Visits",
+      "visitsDescription": "Page views and visitors of the site over the last 7, 30 or 90 days.",
+      "visitsOpen": "Open the analytics",
+      "days7": "Last 7 days",
+      "days30": "Last 30 days",
+      "days90": "Last 90 days"
+    },
+    "settings": {
+      "askConsent": "Ask visitors for consent before counting",
+      "askConsentHelp": "Off: SHADE counts without asking, since it stores and reads nothing on the visitor’s device. On: the consent banner asks for “Visitor statistics” first, and a visitor who does not allow it is not counted. Ask your own counsel which you need."
+    },
+    "breakdowns": {
+      "devices": "Devices",
+      "device": {
+        "phone": "Phone",
+        "tablet": "Tablet",
+        "desktop": "Desktop"
+      },
+      "countries": "Countries",
+      "countryCredit": "Countries from the free IP to Country Lite data (CC BY 4.0):",
+      "noCountryData": "This version of the module has no country data, so countries are not counted.",
+      "languages": "Languages",
+      "pageLanguage": "Page in",
+      "preferredLanguage": "Visitor prefers",
+      "notFound": "Pages not found",
+      "noNotFound": "No visits to pages that don't exist in this period.",
+      "unknown": "(unknown)",
+      "empty": "Nothing counted in this period."
+    },
+    "actions": {
+      "read": "Read analytics through the AI's tools"
+    },
+    "note": "No cookies, no profiles",
+    "pageVisitors": "{count} visitors"
+  }
+}

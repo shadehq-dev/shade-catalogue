@@ -1,0 +1,625 @@
+// module.ts
+import { defineModule } from "@shadestack/module-sdk/server";
+
+// server/builds.ts
+import { assertCan as assertCan2, getModuleSettings as getModuleSettings2, parseInput, moduleFetch as moduleFetch2, recordAudit } from "@shadestack/module-sdk/server";
+
+// shared/builds.ts
+import * as z from "zod";
+var RELEASE = /^[A-Za-z0-9][A-Za-z0-9._@+-]{0,99}$/;
+var BuildMarkerInput = z.object({
+  release: z.string().trim().regex(RELEASE, "A release is letters, digits and ._@+-, at most 100"),
+  startedAt: z.iso.datetime({ offset: true }),
+  finishedAt: z.iso.datetime({ offset: true })
+});
+
+// shared/rules.ts
+import * as z2 from "zod";
+var RULE_SOURCES = ["any", "api", "hook", "job", "sandbox", "site", "package"];
+var RULE_TARGETS = ["default", "other", "none"];
+var PLUGIN_NAME = /^[a-z][a-z0-9-]{0,62}$/;
+var orDefault = (schema) => z2.preprocess((value) => value ?? void 0, schema);
+var Rule = z2.object({
+  source: z2.enum(RULE_SOURCES).default("any"),
+  // The form sends an empty text for "no module".
+  plugin: z2.preprocess((value) => typeof value === "string" && !value.trim() ? null : value, z2.string().trim().regex(PLUGIN_NAME, "A plugin name is lowercase letters, digits and hyphens").nullish().transform((value) => value ?? null)),
+  to: z2.enum(RULE_TARGETS),
+  sampleRate: orDefault(z2.number().int().min(0).max(100).default(100)),
+  dropMessage: orDefault(z2.boolean().default(false)),
+  dropStack: orDefault(z2.boolean().default(false)),
+  dropRequestId: orDefault(z2.boolean().default(false))
+});
+var MAX_RULES = 20;
+var Rules = z2.array(Rule).max(MAX_RULES);
+function parseRules(value) {
+  const parsed = Rules.safeParse(value ?? []);
+  return parsed.success ? parsed.data : [];
+}
+function ruleMatches(rule, error) {
+  if (rule.source === "package" ? !error.source.startsWith("package:") : rule.source !== "any" && rule.source !== error.source) return false;
+  if (rule.plugin) {
+    const plugin = error.plugin ?? (error.source.startsWith("package:") ? error.source.slice("package:".length) : null);
+    if (plugin !== rule.plugin) return false;
+  }
+  return true;
+}
+function ruleFor(rules, error) {
+  return rules.find((rule) => ruleMatches(rule, error)) ?? null;
+}
+function routeOf(rules, error) {
+  return ruleFor(rules, error)?.to ?? "default";
+}
+
+// server/forward.ts
+import { randomUUID } from "node:crypto";
+import { assertCan, getModuleSettings, OutboundFailure, moduleFetch, moduleKv } from "@shadestack/module-sdk/server";
+
+// shared/deliveries.ts
+var DELIVERIES_KEPT = 20;
+function withDelivery(log, delivery) {
+  return [delivery, ...log ?? []].slice(0, DELIVERIES_KEPT);
+}
+
+// server/scrub.ts
+import { scrub } from "@shadestack/module-sdk/server";
+var FRAME_LINE = /^\s*(?:at .+|[^\s@]*@\S+:\d+:\d+)\s*$/;
+var escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function scrubText(text, extra) {
+  let out = text;
+  for (const word of extra.words) out = out.replace(new RegExp(escape(word), "gi"), "[hidden]");
+  if (extra.numbers) out = scrub(out, Infinity, { strict: true });
+  return out;
+}
+function scrubStack(stack, extra, dropText) {
+  const lines = stack.split("\n");
+  return (dropText ? lines.filter((line) => FRAME_LINE.test(line)) : lines.map((line) => FRAME_LINE.test(line) ? line : scrubText(line, extra))).join("\n");
+}
+function outgoingError(error, rule, extra) {
+  const stack = error.stack && !rule?.dropStack ? scrubStack(error.stack, extra, rule?.dropMessage ?? false) : null;
+  return {
+    ...error,
+    message: rule?.dropMessage ? "[dropped]" : scrubText(error.message, extra),
+    stack: stack?.trim() ? stack : null,
+    requestId: rule?.dropRequestId ? null : error.requestId
+  };
+}
+
+// server/forward.ts
+var PLUGIN_NAME2 = "error-forwarding";
+var CLIENT = "shade-plugin-error-forwarding/0.1.0";
+var REQUEST_TIMEOUT_MS = 4500;
+var REPEAT_EVERY_MS = 6e4;
+var SENT_LOG_PRUNE_AT = 1e3;
+function parseDsn(text) {
+  let url;
+  try {
+    url = new URL((text ?? "").trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:") return null;
+  if (!/^[A-Za-z0-9]{8,64}$/.test(url.username) || url.password || url.search || url.hash) return null;
+  const segments = url.pathname.split("/").filter(Boolean);
+  const project = segments.pop();
+  if (!project || !/^[0-9]{1,18}$/.test(project)) return null;
+  const origin = `${url.protocol}//${url.host}${segments.length ? `/${segments.join("/")}` : ""}`;
+  return { key: url.username, origin, envelopeUrl: `${origin}/api/${project}/envelope/` };
+}
+function destinationProblem(server, dsn) {
+  let host;
+  try {
+    host = new URL((server ?? "").trim()).host;
+  } catch {
+    return "the server address is empty or not an address";
+  }
+  return new URL(dsn.envelopeUrl).host === host ? null : "the DSN is not on the server address";
+}
+var V8_FRAME = /^\s*at (?:(.+?) \()?(.+?):(\d+):(\d+)\)?\s*$/;
+var GECKO_FRAME = /^\s*(?:(.*?)@)?(.+?):(\d+):(\d+)\s*$/;
+function stackFrames(stack, browser = false) {
+  const v8 = stack.split("\n").filter((item) => item.trim().startsWith("at "));
+  const lines = v8.length || !browser ? v8 : stack.split("\n").filter((item) => item.includes("@") || /:\d+:\d+\s*$/.test(item));
+  const pattern = v8.length ? V8_FRAME : GECKO_FRAME;
+  const frames = [];
+  for (const line of lines) {
+    const match = pattern.exec(line);
+    if (!match) return null;
+    const address = match[2];
+    frames.push({
+      ...match[1] ? { function: match[1] } : {},
+      filename: address,
+      ...browser && address.startsWith("https://") ? { abs_path: address } : {},
+      lineno: Number(match[3]),
+      colno: Number(match[4])
+    });
+  }
+  return frames.length ? frames.reverse() : null;
+}
+function sentryEvent(error, options) {
+  const browser = error.reported === "browser";
+  const frames = error.stack ? stackFrames(error.stack, browser) : null;
+  return {
+    event_id: options.eventId,
+    timestamp: options.now.getTime() / 1e3,
+    // A browser's error is JavaScript to the error server, which then applies the site's source maps (plan ER2).
+    platform: browser ? "javascript" : "node",
+    // SHADE's level, `error` or `warning`, is the error server's of the same name (SHADE decision 0018 point 2).
+    level: error.level,
+    release: error.release ?? `shade@${error.version}`,
+    ...options.environment ? { environment: options.environment } : {},
+    exception: { values: [{ type: error.name, value: error.message, ...frames ? { stacktrace: { frames } } : {} }] },
+    tags: {
+      source: error.source,
+      ...error.plugin ? { plugin: error.plugin } : {},
+      // The container role is core's to know; a module context does not carry it.
+      ...error.requestId ? { request_id: error.requestId } : {}
+    },
+    ...error.stack && !frames ? { extra: { stack: error.stack } } : {}
+  };
+}
+function sentryEnvelope(event, sentAt) {
+  return [
+    JSON.stringify({ event_id: event.event_id, sent_at: sentAt.toISOString() }),
+    JSON.stringify({ type: "event" }),
+    JSON.stringify(event)
+  ].join("\n") + "\n";
+}
+var THROTTLED_COUNT_KEY = "throttled-sends";
+var THROTTLED_LAST_KEY = "last-throttled-send";
+function extraScrubOf(settings) {
+  const words = Array.isArray(settings.hiddenWords) ? settings.hiddenWords : [];
+  return {
+    numbers: settings.hideNumbers !== false,
+    words: words.map((item) => typeof item?.word === "string" ? item.word.trim() : "").filter((word) => word.length >= 3)
+  };
+}
+var sentLog = /* @__PURE__ */ new Map();
+function repeatSentLately(error, sent, now) {
+  if (error.occurrence !== "repeat") return false;
+  const last = sent.get(error.groupId);
+  return last !== void 0 && now - last < REPEAT_EVERY_MS;
+}
+function markSent(error, sent, now) {
+  if (sent.size >= SENT_LOG_PRUNE_AT) {
+    for (const [group, at] of sent) if (now - at >= REPEAT_EVERY_MS) sent.delete(group);
+  }
+  sent.set(error.groupId, now);
+}
+function destinationTrouble(target, server, dsnText) {
+  if (!dsnText?.trim()) return null;
+  const dsn = parseDsn(dsnText);
+  if (!dsn) return `the ${target} destination's DSN is not a Sentry DSN (https://<key>@<host>/<project>)`;
+  const problem = destinationProblem(server, dsn);
+  return problem ? `the ${target} destination: ${problem}` : null;
+}
+function healthOf(settings) {
+  const problems = [destinationTrouble("default", settings.server, settings.dsn), destinationTrouble("other", settings.otherServer, settings.otherDsn)].filter(Boolean);
+  return problems.length ? { ok: false, note: `Errors are not forwarded: ${problems.join("; ")}.` } : { ok: true };
+}
+async function forwardWith(error, deps) {
+  const { settings } = deps;
+  if (error.reported === "browser" && settings.siteErrors !== "forward") return settings.siteErrors === "port" ? "declined" : "kept";
+  const rule = ruleFor(parseRules(settings.rules), error);
+  const target = rule?.to ?? "default";
+  if (target === "none") return "declined";
+  const [server, dsnText] = target === "other" ? [settings.otherServer, settings.otherDsn] : [settings.server, settings.dsn];
+  if (!dsnText?.trim()) return "declined";
+  const tried = async (outcome, status, reason) => deps.onDelivery?.({ at: (/* @__PURE__ */ new Date()).toISOString(), outcome, destination: target, group: error.groupId, name: error.name, status, reason });
+  const fail = async (reason, status = null) => {
+    await tried("failed", status, reason);
+    throw new Error(reason);
+  };
+  const trouble = destinationTrouble(target, server, dsnText);
+  if (trouble) return fail(trouble);
+  const dsn = parseDsn(dsnText);
+  if (rule && rule.sampleRate < 100 && (deps.random ?? Math.random)() * 100 >= rule.sampleRate) return "kept";
+  const deadline = deps.deadline ?? Date.now() + REQUEST_TIMEOUT_MS;
+  const left = deadline - Date.now();
+  if (left <= 0) return fail("no time left to send the error");
+  const now = (deps.now ?? (() => /* @__PURE__ */ new Date()))();
+  const event = sentryEvent(outgoingError(error, rule, extraScrubOf(settings)), { eventId: randomUUID().replaceAll("-", ""), environment: settings.environment?.trim() || null, now });
+  let response;
+  try {
+    response = await deps.fetch(dsn.envelopeUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-sentry-envelope",
+        "x-sentry-auth": `Sentry sentry_version=7, sentry_key=${dsn.key}, sentry_client=${CLIENT}`
+      },
+      body: sentryEnvelope(event, now),
+      // Never follow a redirect to somewhere the client did not name.
+      redirect: "manual",
+      signal: AbortSignal.timeout(left)
+    });
+  } catch (caught) {
+    if (!(caught instanceof OutboundFailure) || caught.reason !== "throttled") {
+      await tried("failed", null, `the error server could not be reached (${caught instanceof Error ? caught.name : "unknown"})`);
+      throw caught;
+    }
+    await deps.onThrottled?.(caught.retryAt);
+    await tried("throttled", null, null);
+    return "kept";
+  }
+  if (response.status !== 429 && (response.status < 200 || response.status >= 300)) return fail(`the error server answered ${response.status}`, response.status);
+  markSent(error, deps.sent ?? sentLog, (deps.clock ?? Date.now)());
+  await tried("sent", response.status, null);
+  return "sent";
+}
+async function recordThrottled(ctx, retryAt) {
+  try {
+    const kv = moduleKv(ctx);
+    await kv.increment(THROTTLED_COUNT_KEY);
+    await kv.set(THROTTLED_LAST_KEY, { at: (/* @__PURE__ */ new Date()).toISOString(), retryAt: retryAt === null ? null : new Date(retryAt).toISOString() });
+    ctx.log.warn("an error was not forwarded: the plugin is over its limit of calls to the error server", { retryAt });
+  } catch {
+  }
+}
+var DELIVERIES_KEY = "deliveries";
+async function recordDelivery(ctx, delivery) {
+  const kv = moduleKv(ctx);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const log = await kv.get(DELIVERIES_KEY);
+      await kv.set(DELIVERIES_KEY, withDelivery(log, delivery), { ifUnchanged: log });
+      return;
+    } catch {
+    }
+  }
+}
+async function listDeliveries(ctx) {
+  assertCan(ctx.actor, "packages.manage");
+  const kv = moduleKv(ctx);
+  const [items, count, last] = await Promise.all([
+    kv.get(DELIVERIES_KEY),
+    kv.get(THROTTLED_COUNT_KEY),
+    kv.get(THROTTLED_LAST_KEY)
+  ]);
+  return { items: items ?? [], throttled: { count: count ?? 0, at: last?.at ?? null } };
+}
+async function forward(ctx, error) {
+  const deadline = Date.now() + REQUEST_TIMEOUT_MS;
+  if (repeatSentLately(error, sentLog, Date.now())) return "sent";
+  const settings = await getModuleSettings(ctx, PLUGIN_NAME2);
+  return forwardWith(error, { settings, fetch: (url, init) => moduleFetch(ctx, url, init), deadline, onThrottled: (retryAt) => recordThrottled(ctx, retryAt), onDelivery: (delivery) => recordDelivery(ctx, delivery) });
+}
+var health = async (ctx) => healthOf(await getModuleSettings(ctx, PLUGIN_NAME2));
+
+// server/builds.ts
+var SLUG = /^[a-z0-9][a-z0-9_-]{0,49}$/;
+var REQUEST_TIMEOUT_MS2 = 1e4;
+async function post(outbound, url, token, body) {
+  return outbound(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+    // Never follow a redirect to somewhere the client did not name.
+    redirect: "manual",
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS2)
+  });
+}
+function releaseServerOf(settings) {
+  if (settings.siteErrors !== "forward") return { skipped: "site-errors-off" };
+  const target = routeOf(parseRules(settings.rules), { source: "site", plugin: null });
+  if (target === "none") return { skipped: "not-forwarded" };
+  const dsn = parseDsn(target === "other" ? settings.otherDsn : settings.dsn);
+  if (!dsn) return { skipped: "no-dsn" };
+  const token = settings.releaseToken?.trim();
+  const organisation = settings.organisation?.trim() ?? "";
+  const project = settings.project?.trim() ?? "";
+  if (!token || !SLUG.test(organisation) || !SLUG.test(project)) return { skipped: "no-release-settings" };
+  return { origin: dsn.origin, token, organisation, project };
+}
+async function markBuildWith(input, deps) {
+  const server = releaseServerOf(deps.settings);
+  if ("skipped" in server) return { marked: false, skipped: server.skipped };
+  const { token, organisation, project } = server;
+  const releases = `${server.origin}/api/0/organizations/${organisation}/releases/`;
+  const release = await post(deps.fetch, releases, token, { version: input.release, projects: [project] });
+  if (!release.ok) throw new Error(`the error server answered ${release.status} to the release`);
+  const deploy = await post(deps.fetch, `${releases}${encodeURIComponent(input.release)}/deploys/`, token, {
+    environment: deps.settings.environment?.trim() || "production",
+    dateStarted: input.startedAt,
+    dateFinished: input.finishedAt
+  });
+  if (deploy.status === 404 || deploy.status === 405) return { marked: true, deploy: "unsupported" };
+  if (!deploy.ok) throw new Error(`the error server answered ${deploy.status} to the deploy`);
+  return { marked: true, deploy: "created" };
+}
+async function markBuild(ctx, input) {
+  assertCan2(ctx.actor, "build.report");
+  const marker = parseInput(BuildMarkerInput, input);
+  const settings = await getModuleSettings2(ctx, PLUGIN_NAME2);
+  const answer = await markBuildWith(marker, { settings, fetch: (url, init) => moduleFetch2(ctx, url, init) });
+  if (answer.marked) {
+    await ctx.db.transaction((tx) => recordAudit(tx, ctx, {
+      action: "error-forwarding.build.mark",
+      targetType: "build",
+      summary: `Build ${marker.release} marked on the error server`,
+      meta: { release: marker.release, deploy: answer.deploy }
+    }));
+  }
+  return answer;
+}
+
+// server/source-maps.ts
+import { createHash } from "node:crypto";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { assertCan as assertCan3, getModuleSettings as getModuleSettings3, parseInput as parseInput2, moduleFetch as moduleFetch3, validation } from "@shadestack/module-sdk/server";
+
+// shared/source-maps.ts
+import * as z3 from "zod";
+var SCRIPT_PATH = /^\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.m?js$/;
+var MAX_ENCODED = 45e4;
+var Gzipped = z3.string().max(MAX_ENCODED).regex(/^[A-Za-z0-9+/]+={0,2}$/, "Gzipped and base64");
+var SourceMapInput = z3.object({
+  release: z3.string().trim().regex(RELEASE, "A release is letters, digits and ._@+-, at most 100"),
+  path: z3.string().max(300).regex(SCRIPT_PATH, "A built script's path, such as /_astro/index.js"),
+  /** The script as the site serves it, gzipped, base64. */
+  source: Gzipped,
+  /** Its source map (version 3), gzipped, base64. */
+  map: Gzipped
+});
+
+// server/zip.ts
+import { crc32 } from "node:zlib";
+var MAX_ZIP_BYTES = 2147483647;
+function zipStored(entries) {
+  const local = [];
+  const central = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const name = Buffer.from(entry.name, "utf8");
+    const data = Buffer.from(entry.data);
+    const crc = crc32(data);
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(67324752, 0);
+    head.writeUInt16LE(20, 4);
+    head.writeUInt16LE(2048, 6);
+    head.writeUInt16LE(0, 8);
+    head.writeUInt16LE(0, 10);
+    head.writeUInt16LE(33, 12);
+    head.writeUInt32LE(crc, 14);
+    head.writeUInt32LE(data.length, 18);
+    head.writeUInt32LE(data.length, 22);
+    head.writeUInt16LE(name.length, 26);
+    head.writeUInt16LE(0, 28);
+    const record = Buffer.alloc(46);
+    record.writeUInt32LE(33639248, 0);
+    record.writeUInt16LE(20, 4);
+    record.writeUInt16LE(20, 6);
+    record.writeUInt16LE(2048, 8);
+    record.writeUInt16LE(0, 10);
+    record.writeUInt16LE(0, 12);
+    record.writeUInt16LE(33, 14);
+    record.writeUInt32LE(crc, 16);
+    record.writeUInt32LE(data.length, 20);
+    record.writeUInt32LE(data.length, 24);
+    record.writeUInt16LE(name.length, 28);
+    record.writeUInt32LE(offset, 42);
+    local.push(head, name, data);
+    central.push(record, name);
+    offset += head.length + name.length + data.length;
+    if (offset > MAX_ZIP_BYTES) throw new Error("the archive is too large");
+  }
+  const directory = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(101010256, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...local, directory, end]);
+}
+
+// server/source-maps.ts
+var MAX_FILE_BYTES = 20 * 1024 * 1024;
+var REQUEST_TIMEOUT_MS3 = 2e4;
+var sha1 = (data) => createHash("sha1").update(data).digest("hex");
+function unpack(text) {
+  try {
+    return gunzipSync(Buffer.from(text, "base64"), { maxOutputLength: MAX_FILE_BYTES });
+  } catch {
+    throw validation("A script or map is not gzipped text of at most 20 MB");
+  }
+}
+function isSourceMap(data) {
+  try {
+    const map = JSON.parse(data.toString("utf8"));
+    return map.version === 3 && typeof map.mappings === "string";
+  } catch {
+    return false;
+  }
+}
+function releaseBundle(options) {
+  const name = options.path.split("/").pop();
+  const script = `files/_/_${options.path}`;
+  const manifest = {
+    org: options.organisation,
+    release: options.release,
+    files: {
+      [script]: { url: `~${options.path}`, type: "minified_source", headers: { Sourcemap: `${name}.map` } },
+      [`${script}.map`]: { url: `~${options.path}.map`, type: "source_map", headers: {} }
+    }
+  };
+  return zipStored([
+    { name: "manifest.json", data: Buffer.from(JSON.stringify(manifest)) },
+    { name: script, data: options.source },
+    { name: `${script}.map`, data: options.map }
+  ]);
+}
+async function call(outbound, url, server, init) {
+  return outbound(url, {
+    ...init,
+    headers: { ...init.headers, authorization: `Bearer ${server.token}` },
+    // Never follow a redirect to somewhere the client did not name.
+    redirect: "manual",
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS3)
+  });
+}
+async function uploadBundle(outbound, server, release, bundle) {
+  const chunkUpload = `${server.origin}/api/0/organizations/${server.organisation}/chunk-upload/`;
+  const info = await call(outbound, chunkUpload, server, { method: "GET" });
+  if (!info.ok) throw new Error(`the error server answered ${info.status} to the chunk upload's options`);
+  const options = await info.json();
+  if (options.hashAlgorithm !== "sha1" || !Array.isArray(options.accept) || !options.accept.includes("release_files")) {
+    throw new Error("the error server does not take release files in chunks");
+  }
+  const target = new URL(typeof options.url === "string" && options.url ? options.url : chunkUpload, chunkUpload);
+  if (target.origin !== new URL(server.origin).origin) throw new Error("the error server named another host for the chunks");
+  const size = typeof options.chunkSize === "number" && options.chunkSize > 0 ? options.chunkSize : bundle.length;
+  const chunks = [];
+  for (let start = 0; start < bundle.length; start += size) {
+    const chunk = bundle.subarray(start, start + size);
+    const checksum = sha1(chunk);
+    chunks.push(checksum);
+    const form = new FormData();
+    form.append("file_gzip", new Blob([gzipSync(chunk)]), checksum);
+    const sent = await call(outbound, target.href, server, { method: "POST", body: form });
+    if (!sent.ok) throw new Error(`the error server answered ${sent.status} to a chunk`);
+  }
+  const assemble = await call(outbound, `${server.origin}/api/0/organizations/${server.organisation}/releases/${encodeURIComponent(release)}/assemble/`, server, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ checksum: sha1(bundle), chunks })
+  });
+  if (!assemble.ok) throw new Error(`the error server answered ${assemble.status} to the assembly`);
+  const state = (await assemble.json()).state;
+  if (state === "not_found" || state === "error") throw new Error(`the error server could not put the source map together (${state})`);
+}
+async function uploadSourceMapWith(input, deps) {
+  const source = unpack(input.source);
+  const map = unpack(input.map);
+  if (!isSourceMap(map)) throw validation("The map is not a source map (version 3)");
+  const server = releaseServerOf(deps.settings);
+  if ("skipped" in server) return { uploaded: false, skipped: server.skipped };
+  await uploadBundle(deps.fetch, server, input.release, releaseBundle({ organisation: server.organisation, release: input.release, path: input.path, source, map }));
+  return { uploaded: true };
+}
+async function uploadSourceMap(ctx, input) {
+  assertCan3(ctx.actor, "build.report");
+  const parsed = parseInput2(SourceMapInput, input);
+  const settings = await getModuleSettings3(ctx, PLUGIN_NAME2);
+  return uploadSourceMapWith(parsed, { settings, fetch: (url, init) => moduleFetch3(ctx, url, init) });
+}
+
+// shared/settings.ts
+var SITE_ERROR_MODES = ["keep", "forward", "port"];
+var MAX_HIDDEN_WORDS = 20;
+var SETTINGS_FIELDS = [
+  { kind: "url", name: "server", section: "errorForwarding.settings.sections.default", label: "errorForwarding.settings.server", help: "errorForwarding.settings.serverHelp" },
+  { kind: "text", name: "dsn", section: "errorForwarding.settings.sections.default", label: "errorForwarding.settings.dsn", help: "errorForwarding.settings.dsnHelp", maxLength: 500 },
+  { kind: "text", name: "environment", section: "errorForwarding.settings.sections.default", label: "errorForwarding.settings.environment", help: "errorForwarding.settings.environmentHelp", maxLength: 64 },
+  { kind: "select", name: "siteErrors", section: "errorForwarding.settings.sections.default", label: "errorForwarding.settings.siteErrors", help: "errorForwarding.settings.siteErrorsHelp", required: true, defaultValue: "keep", options: SITE_ERROR_MODES.map((value) => ({ label: `errorForwarding.settings.siteErrorModes.${value}`, value })) },
+  { kind: "url", name: "otherServer", section: "errorForwarding.settings.sections.other", label: "errorForwarding.settings.server", help: "errorForwarding.settings.otherServerHelp" },
+  { kind: "text", name: "otherDsn", section: "errorForwarding.settings.sections.other", label: "errorForwarding.settings.dsn", help: "errorForwarding.settings.otherDsnHelp", maxLength: 500 },
+  {
+    kind: "repeater",
+    name: "rules",
+    section: "errorForwarding.settings.sections.rules",
+    label: "errorForwarding.settings.rules",
+    help: "errorForwarding.settings.rulesHelp",
+    max: MAX_RULES,
+    itemLabel: "to",
+    addLabel: "errorForwarding.settings.addRule",
+    fields: [
+      { kind: "select", name: "source", label: "errorForwarding.settings.ruleSource", required: true, defaultValue: "any", options: RULE_SOURCES.map((value) => ({ label: `errorForwarding.settings.sources.${value}`, value })) },
+      { kind: "text", name: "plugin", label: "errorForwarding.settings.ruleModule", help: "errorForwarding.settings.ruleModuleHelp", maxLength: 63 },
+      { kind: "select", name: "to", label: "errorForwarding.settings.ruleTo", required: true, defaultValue: "default", options: RULE_TARGETS.map((value) => ({ label: `errorForwarding.settings.targets.${value}`, value })) },
+      { kind: "number", name: "sampleRate", label: "errorForwarding.settings.sampleRate", help: "errorForwarding.settings.sampleRateHelp", min: 0, max: 100, step: 1, defaultValue: 100 },
+      { kind: "toggle", name: "dropMessage", label: "errorForwarding.settings.dropMessage", help: "errorForwarding.settings.dropMessageHelp", defaultValue: false },
+      { kind: "toggle", name: "dropStack", label: "errorForwarding.settings.dropStack", help: "errorForwarding.settings.dropStackHelp", defaultValue: false },
+      { kind: "toggle", name: "dropRequestId", label: "errorForwarding.settings.dropRequestId", help: "errorForwarding.settings.dropRequestIdHelp", defaultValue: false }
+    ]
+  },
+  { kind: "toggle", name: "hideNumbers", section: "errorForwarding.settings.sections.privacy", label: "errorForwarding.settings.hideNumbers", help: "errorForwarding.settings.hideNumbersHelp", defaultValue: true },
+  {
+    kind: "repeater",
+    name: "hiddenWords",
+    section: "errorForwarding.settings.sections.privacy",
+    label: "errorForwarding.settings.hiddenWords",
+    help: "errorForwarding.settings.hiddenWordsHelp",
+    max: MAX_HIDDEN_WORDS,
+    itemLabel: "word",
+    addLabel: "errorForwarding.settings.addHiddenWord",
+    fields: [
+      { kind: "text", name: "word", label: "errorForwarding.settings.hiddenWord", required: true, maxLength: 100 }
+    ]
+  },
+  { kind: "text", name: "releaseToken", section: "errorForwarding.settings.sections.builds", label: "errorForwarding.settings.releaseToken", help: "errorForwarding.settings.releaseTokenHelp", maxLength: 200 },
+  { kind: "text", name: "organisation", section: "errorForwarding.settings.sections.builds", label: "errorForwarding.settings.organisation", help: "errorForwarding.settings.organisationHelp", maxLength: 50 },
+  { kind: "text", name: "project", section: "errorForwarding.settings.sections.builds", label: "errorForwarding.settings.project", help: "errorForwarding.settings.projectHelp", maxLength: 50 }
+];
+var SECRET_SETTINGS = ["dsn", "otherDsn", "releaseToken"];
+var HOST_SETTINGS = ["server", "otherServer"];
+
+// module.ts
+var module_default = defineModule({
+  name: "error-forwarding",
+  version: "0.1.0",
+  shade: "^0.1.0-next.0",
+  description: "Sends the errors SHADE stores to a GlitchTip or Sentry you choose, with rules for which go where.",
+  // What it may do (SHADE decision 0011): call the servers whose addresses are in its settings, and take the site
+  // build's release marker on its token route. Its kv holds the last 20 sends (outcome, destination, the error group's
+  // id and type, never its message) and the count of sends SHADE refused over its limit of calls (decision 0011
+  // point 13); it shows them in a settings section (dashPlaces). Nothing else; the servers are the client's to
+  // choose, so no host is fixed here.
+  capabilities: { http: {}, dashPlaces: {}, network: { hosts: [], fromSettings: [...HOST_SETTINGS] }, kv: { data: { purpose: "The last 20 errors sent on (whether each went, to which server, its error group and type), how many were not sent because SHADE limits its calls to the error server, and when the last one was", personal: "none" } } },
+  settings: { fields: SETTINGS_FIELDS, secrets: [...SECRET_SETTINGS] },
+  errorForwarding: { forward },
+  server: {
+    routes: [
+      {
+        // The settings' list of the last sends (plan ER4), for admins.
+        method: "GET",
+        path: "/deliveries",
+        handler: (ctx) => listDeliveries(ctx)
+      },
+      {
+        // The site's build names its release when it is done (plan ER1), with the site's build token.
+        method: "POST",
+        path: "/builds",
+        auth: "token",
+        rateLimit: { limit: 30, windowMs: 6e4, key: "token" },
+        handler: (ctx, request) => markBuild(ctx, request.body)
+      },
+      {
+        // Then each of its scripts with its source map (plan ER2): one script a request, so a build sends many.
+        method: "POST",
+        path: "/builds/source-maps",
+        auth: "token",
+        rateLimit: { limit: 600, windowMs: 6e4, key: "token" },
+        handler: (ctx, request) => uploadSourceMap(ctx, request.body)
+      }
+    ]
+  },
+  // A DSN that is not one, or not on its server, shows on the Modules page (the form cannot check it on save).
+  health,
+  dash: {
+    locales: "dash/locales",
+    // Below the settings form: whether forwarding works, from its last sends (plan ER4).
+    settings: [{ id: "deliveries", label: "errorForwarding.deliveries.title", file: "dash/DeliveriesSection.vue" }]
+  }
+});
+export {
+  BuildMarkerInput,
+  HOST_SETTINGS,
+  MAX_ENCODED,
+  MAX_HIDDEN_WORDS,
+  MAX_RULES,
+  PLUGIN_NAME,
+  RELEASE,
+  RULE_SOURCES,
+  RULE_TARGETS,
+  Rule,
+  Rules,
+  SCRIPT_PATH,
+  SECRET_SETTINGS,
+  SETTINGS_FIELDS,
+  SITE_ERROR_MODES,
+  SourceMapInput,
+  module_default as default,
+  parseRules,
+  routeOf,
+  ruleFor,
+  ruleMatches
+};

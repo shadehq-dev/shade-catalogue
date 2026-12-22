@@ -1,0 +1,1 @@
+var fe={confirmed:"success",canceled:"neutral"};export{fe as a};

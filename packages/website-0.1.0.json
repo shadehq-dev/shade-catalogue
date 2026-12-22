@@ -1,0 +1,506 @@
+{
+  "format": 3,
+  "name": "website",
+  "version": "0.1.0",
+  "shade": "^0.1.0-next.0",
+  "description": "Pages, navigation, footer, posts, the theme, redirects, previews and the site's builds.",
+  "capabilities": {
+    "http": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "DELETE /components/:name (session)",
+        "DELETE /redirects/:id (session)",
+        "GET /builds (session)",
+        "GET /components (session)",
+        "GET /components/:name (session)",
+        "GET /components/:name/uses (session)",
+        "GET /components/starters (session)",
+        "GET /components/starters/:name/pick (session)",
+        "GET /data (session)",
+        "GET /data/items (session)",
+        "GET /interactions/:tree (session)",
+        "GET /pages/:id/accessibility (session)",
+        "GET /pages/:id/seo (session)",
+        "GET /pages/overview (session)",
+        "GET /redirects (session)",
+        "GET /social-image/:locale/:page/:item/:key (public, cached 86400 s)",
+        "GET /social-image/:locale/:page/:key (public, cached 86400 s)",
+        "GET /styles (session)",
+        "POST /builds (session)",
+        "POST /builds/report (token)",
+        "POST /components/:name (session)",
+        "POST /components/:name/canvas (session)",
+        "POST /components/:name/make (session)",
+        "POST /components/starters/:name (session)",
+        "POST /pages/:id/accessibility/check (session)",
+        "POST /pages/:id/canvas (session)",
+        "POST /pages/:id/duplicate (session)",
+        "POST /pages/:id/preview (session)",
+        "POST /parts/:id/accessibility/check (session)",
+        "POST /parts/:id/canvas (session)",
+        "POST /parts/:id/default (session)",
+        "POST /parts/start (session)",
+        "POST /redirects (session)",
+        "POST /theme/google-fonts (session)",
+        "POST /theme/preview (session)",
+        "PUT /components/:name (session)",
+        "PUT /interactions/:tree (session)",
+        "PUT /styles (session)"
+      ]
+    },
+    "cache": {
+      "need": "required",
+      "params": {},
+      "lines": []
+    },
+    "network": {
+      "need": "required",
+      "params": {
+        "fromSettings": [
+          "buildHookUrl"
+        ],
+        "hosts": [
+          "fonts.googleapis.com",
+          "fonts.gstatic.com"
+        ]
+      },
+      "lines": [
+        "fonts.googleapis.com",
+        "fonts.gstatic.com",
+        "from setting buildHookUrl"
+      ]
+    },
+    "subscribe": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "hears packages.module.switched",
+        "hears paths.addresses.moved"
+      ]
+    },
+    "content": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "GET /api/v1/content/website/canvas",
+        "GET /api/v1/content/website/layout",
+        "GET /api/v1/content/website/pages",
+        "GET /api/v1/content/website/pages/by-slug",
+        "GET /api/v1/content/website/preview",
+        "GET /api/v1/content/website/redirects",
+        "GET /api/v1/content/website/styles.css",
+        "GET /api/v1/content/website/theme.css",
+        "site fontFaces",
+        "site footer",
+        "site links",
+        "site navigation",
+        "site theme"
+      ]
+    },
+    "rebuild": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "rebuild"
+      ]
+    },
+    "allowedSources": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "admin frame (from its settings)",
+        "site frame https://player.vimeo.com",
+        "site frame https://www.openstreetmap.org",
+        "site frame https://www.youtube-nocookie.com"
+      ]
+    },
+    "consent": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "category maps",
+        "category maps loads from https://www.openstreetmap.org",
+        "category vimeo",
+        "category vimeo loads from https://player.vimeo.com",
+        "category vimeo sets third-party cookie vuid 730 days",
+        "category youtube",
+        "category youtube loads from https://www.youtube-nocookie.com",
+        "category youtube sets third-party cookie VISITOR_INFO1_LIVE 180 days",
+        "category youtube sets third-party cookie YSC for the session"
+      ]
+    },
+    "dashPlaces": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "panels website-pages",
+        "widgets builds",
+        "widgets pages"
+      ]
+    }
+  },
+  "uses": [
+    "collections.website-footer.read",
+    "collections.website-navigation.read",
+    "collections.website-pages.read",
+    "collections.website-parts.read",
+    "collections.website-posts.read",
+    "collections.website-theme.read",
+    "content.read",
+    "media.read",
+    "rebuild.request"
+  ],
+  "bundled": [
+    "@shuding/opentype.js@1.4.0-beta.0",
+    "base64-js@0.0.8",
+    "camelize@1.0.1",
+    "color-name@1.1.4",
+    "css-background-parser@0.1.0",
+    "css-color-keywords@1.0.0",
+    "css-gradient-parser@0.0.17",
+    "css-to-react-native@3.2.0",
+    "escape-html@1.0.3",
+    "fflate@0.7.5",
+    "hex-rgb@4.3.0",
+    "linebreak@1.1.0",
+    "parse-css-color@0.2.1",
+    "postcss-value-parser@4.2.0",
+    "satori@0.65.0",
+    "tiny-inflate@1.0.3",
+    "unicode-trie@2.0.0",
+    "wawoff2@2.0.1"
+  ],
+  "dashPlaces": {
+    "widgets": [
+      "builds",
+      "pages"
+    ],
+    "panels": [
+      "website-pages"
+    ]
+  },
+  "changelog": [
+    {
+      "version": "0.1.0",
+      "notes": "Not released yet.\n\nThe first release: the website plugin (decision website:0001) for SHADE `^0.1.0`. A business's site in SHADE's admin:\npages, posts, the navigation and footer, the theme, redirects and builds, edited in the visual editor over the real\nsite and by AI assistants over MCP, with an accessibility check before every publish. Elements, typed styles (a\nfew of them experimental, as the MCP tools say), animations, components and starters, structured data per page, and\nvideos and maps behind the visitor's consent.\n\nFor plugins that give the editor starter components: `@shadestack/plugin-website/sdk` (the tree and style builders,\nthe starter helpers, `NodeTree`, `TreeNode` and the binding types) and `@shadestack/plugin-website/sdk/testing`\n(`checkComponent`)."
+    }
+  ],
+  "files": [
+    {
+      "path": "dash-dist/chunks/chunk-54UQOE6N.mjs",
+      "hash": "3cb781dbfc297b896381cd3d68ddaa4df524e55f17102338dddf093a11e93ecc",
+      "size": 45407
+    },
+    {
+      "path": "dash-dist/chunks/chunk-7PD2NRGR.mjs",
+      "hash": "a9c131126f7bf887fc98ab63158977c04f2fb75040ab663430354b02320ffb9d",
+      "size": 1600
+    },
+    {
+      "path": "dash-dist/chunks/chunk-EC2CDZ7M.mjs",
+      "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "dash-dist/chunks/chunk-HFNLJ6ZH.mjs",
+      "hash": "3a10c46a0d5859b575f98a8123efcb9701acddd1ceb58e4b48fe5e4e2d375d0c",
+      "size": 5708
+    },
+    {
+      "path": "dash-dist/chunks/chunk-HTLIKJNX.mjs",
+      "hash": "f5428c270956d8fd94f990c526abaeb46211cdd4c713a0f939d94f392488a383",
+      "size": 44790
+    },
+    {
+      "path": "dash-dist/chunks/chunk-QUTFCAF4.mjs",
+      "hash": "f1a00819df666ce15e9714c82c50c5e3260392bfb5874964be0c0f4abdc1f0e1",
+      "size": 41298
+    },
+    {
+      "path": "dash-dist/chunks/chunk-S7CDF4QU.mjs",
+      "hash": "66f8673a3179cadc412214002134b879d82cc55c0dbf210900d3de3906f1f8c1",
+      "size": 78074
+    },
+    {
+      "path": "dash-dist/chunks/chunk-SZFFHAPN.mjs",
+      "hash": "5999bff237503acb3ee544b259fb227a169096d291b7e67b95a90e5395ec874a",
+      "size": 690
+    },
+    {
+      "path": "dash-dist/chunks/chunk-TSXL62YE.mjs",
+      "hash": "b35fb8ff75a67684470f44b14c8022bb10275bc007a9d79904571385c21a88cf",
+      "size": 4018
+    },
+    {
+      "path": "dash-dist/chunks/chunk-TXSIZHIA.mjs",
+      "hash": "aebc9a43a979b9fdb1086d0cf3ec1e3cbc5faa68ac89dffdee10ba6c91b26a19",
+      "size": 7928
+    },
+    {
+      "path": "dash-dist/chunks/chunk-U6CJFXZF.mjs",
+      "hash": "23453668d16214a4f68fe2667e78e36f45f42404251c091afedea02776d4f6c3",
+      "size": 134145
+    },
+    {
+      "path": "dash-dist/dash/AccessibilityPanel.mjs",
+      "hash": "ec98fef1ba6172f47db9d1258e12914a0bd9edfa0e6368a28e585d2d86730439",
+      "size": 1552
+    },
+    {
+      "path": "dash-dist/dash/BuildsPage.mjs",
+      "hash": "c3741cbe4520678cbaeadaa0f9eee38cae5a2f6f776d93bb01510a5aac584454",
+      "size": 3075
+    },
+    {
+      "path": "dash-dist/dash/BuildsWidget.mjs",
+      "hash": "3b07da59b6a8dbf59def935fb583d340a5b5ce44514d18b1e18924aa9987863e",
+      "size": 1978
+    },
+    {
+      "path": "dash-dist/dash/ComponentsPage.mjs",
+      "hash": "af56640d0de2ae13f2797ec4dcb4ae27b2d1d5e21d3560edc34cc7340b73155a",
+      "size": 9988
+    },
+    {
+      "path": "dash-dist/dash/EditorPage.mjs",
+      "hash": "e11a3f1a922372f127bee81d34ab746250540849df802f77a314f7963d7bc09f",
+      "size": 228323
+    },
+    {
+      "path": "dash-dist/dash/EditorPanel.mjs",
+      "hash": "64f1208f12baa3e66fbe1d43c8dafb9bf06fc10268d0802ee0b26636f24a1b8a",
+      "size": 644
+    },
+    {
+      "path": "dash-dist/dash/PagesWidget.mjs",
+      "hash": "976559ad336bfecb4c364d41a998426ec2a4801f08bc6cc2497a93281324f472",
+      "size": 3486
+    },
+    {
+      "path": "dash-dist/dash/PartsPage.mjs",
+      "hash": "c6b24da270a69097c37a35df256433e40337bd3922161812d3063b0e6edead5f",
+      "size": 7025
+    },
+    {
+      "path": "dash-dist/dash/RedirectsPage.mjs",
+      "hash": "b1813a3bcc20c99537e61587cfc3dbf47afd7d1c21c27d87b50af70ea7b9a99d",
+      "size": 7671
+    },
+    {
+      "path": "dash-dist/dash/StylesPage.mjs",
+      "hash": "e21813a5161a339fc209de6de87e97f802779ea39f564d406602b1ce467c60ab",
+      "size": 18759
+    },
+    {
+      "path": "dash-dist/dash/ThemePage.mjs",
+      "hash": "d00dd4649bca21be355663419f87acea4966cd4470bc72b9ad1a67a1620225af",
+      "size": 23518
+    },
+    {
+      "path": "dash-dist/style.css",
+      "hash": "f97d120fddfd8ce44baac1d209544db616d4470b2ff6effdc202294488388d70",
+      "size": 33095
+    },
+    {
+      "path": "dash/locales/en.json",
+      "hash": "bfc87453ab4165e512a53a9bb7b2dfcabde7d9f556aff86fb9762d3cd95f36de",
+      "size": 75549
+    },
+    {
+      "path": "dash/locales/errors.nl.json",
+      "hash": "3cd1fcf7d013be7dca793c055f24cf6464f96d3e7533891868f436c391671236",
+      "size": 9702
+    },
+    {
+      "path": "dash/locales/labels.nl.json",
+      "hash": "5ea68e50cc9b7accb48b91382d5669f73cf11d4140c2e1425833ea5fcfa7d72e",
+      "size": 4338
+    },
+    {
+      "path": "dash/locales/nl.json",
+      "hash": "75ad0ffbbc7ab37eb6ad098d935f78d8c88d31f76986a06b5b4d9ee099f4a5f1",
+      "size": 81658
+    },
+    {
+      "path": "locales/en.json",
+      "hash": "b2ad809d14fa123ce50c8726b17584ea5349976ddde5caf84cd9c6976de18c81",
+      "size": 10145
+    },
+    {
+      "path": "locales/nl.json",
+      "hash": "7d9791c9439506ced62fe8c556e9c67028051a0b90f106f129351070c8de345f",
+      "size": 10474
+    },
+    {
+      "path": "migrations/0000_website.sql",
+      "hash": "a0bdf49ce122d2466994b705826454062a3e026db90968d64751e5fe48c34adc",
+      "size": 46234
+    },
+    {
+      "path": "migrations/0001_website_published_read_indexes.sql",
+      "hash": "a0bfe94d3e9a06d7a95b3361fa585b57b83b5b57d56f7b7ebedf0d54bafe1594",
+      "size": 2843
+    },
+    {
+      "path": "migrations/0002_drop_website_builds.sql",
+      "hash": "d2d6c15f13753af253233f98f4396c66cc9523f0d96752f835f165b485ed7839",
+      "size": 36
+    },
+    {
+      "path": "migrations/0003_website_published_own_styles.sql",
+      "hash": "de76d840cd71179218c4f20f04be7ce8573042c6295e860f88d727c39674dd27",
+      "size": 1290
+    },
+    {
+      "path": "migrations/0004_website_structured_data.sql",
+      "hash": "353d22d4c83c2cfec8df5cdf7c1ccccc1318777676c60602ee3713f8932ed02c",
+      "size": 5375
+    },
+    {
+      "path": "migrations/0005_website_theme_entry.sql",
+      "hash": "baf92b2f4562bbd1d2214f90664658535542c34831907b34052cde749c19f5ad",
+      "size": 2743
+    },
+    {
+      "path": "migrations/meta/_journal.json",
+      "hash": "3bda75dd08a7d080e89b4c6a0d2c475dceb56ef09e4ae693cbd6ab21391bbf07",
+      "size": 960
+    },
+    {
+      "path": "migrations/meta/0000_snapshot.json",
+      "hash": "9b35d37cf79ebb1a90f55f876de9d6bb6ab796fd63203bb925f8bb1b17fd6238",
+      "size": 145692
+    },
+    {
+      "path": "migrations/meta/0001_snapshot.json",
+      "hash": "6fe88a5e7a902831286aa00b93f374e0e90242dbd2d23372e00aa7418369f24b",
+      "size": 153786
+    },
+    {
+      "path": "migrations/meta/0002_snapshot.json",
+      "hash": "8bc5cda21b6d2e8158478e2fc190d8261fb0346dc25a7642e60238fab9a2610d",
+      "size": 150231
+    },
+    {
+      "path": "migrations/meta/0003_snapshot.json",
+      "hash": "9d4a700c4ae8535bbf87db1ecf1860a8d0920286b5dfe897033efa2d5457dfe9",
+      "size": 153672
+    },
+    {
+      "path": "migrations/meta/0004_snapshot.json",
+      "hash": "b1d9418aff0c167dcaee065396ece4673bf9b4e48527071bff047fc96b25831e",
+      "size": 166845
+    },
+    {
+      "path": "migrations/meta/0005_snapshot.json",
+      "hash": "b7198b428244c0a26cb9537b47446225b5eaa8b1f3e6d46b53927d7c408acf12",
+      "size": 172797
+    },
+    {
+      "path": "module.mjs",
+      "hash": "2317472f69be0fbb6f06d80e3596bdff5dc90800e8e320358030577d2d91f973",
+      "size": 4806083
+    },
+    {
+      "path": "shared/actions.ts",
+      "hash": "d33d8e7a08081d29e30a6d8bc4fb4303cb5b7ceeed8fb1bc865f0af18da55746",
+      "size": 2565
+    },
+    {
+      "path": "shared/bindings.ts",
+      "hash": "ae13fcb22a345202be7e728f260eade270d3c5c3b4b5f68229102304b25e6394",
+      "size": 4325
+    },
+    {
+      "path": "shared/builds.ts",
+      "hash": "093cc9b56c1fac8540bef0d27c98fec94fefd4da9f5eaa5ee309462243289b4c",
+      "size": 619
+    },
+    {
+      "path": "shared/collections.ts",
+      "hash": "c304ff8ef313d850fa7f58bcacbb35b53de481637ca995e4312e5f9aea2cf7c9",
+      "size": 16008
+    },
+    {
+      "path": "shared/components.ts",
+      "hash": "e3fe5d4b70f9bd90a7a2f5ad7ea5b2b7dac7348196c6f333fc8addf8bc88bff2",
+      "size": 3360
+    },
+    {
+      "path": "shared/copying.ts",
+      "hash": "a769a9ca8ca99ed4d5713deaa353dc9d7a656d2436375faafe9d2afac5b11298",
+      "size": 9384
+    },
+    {
+      "path": "shared/data.ts",
+      "hash": "5442dacc781663876f4f537e7d78978f218909fa1aaae0f94a89b8f7da74a4ff",
+      "size": 1860
+    },
+    {
+      "path": "shared/embeds.ts",
+      "hash": "1cdf508fbbbc0db7c9c6be066b68cfec9d8d81b3be1767906c0eb2d88f6b0a7a",
+      "size": 1706
+    },
+    {
+      "path": "shared/google-fonts.ts",
+      "hash": "648d2112d0143ac4c253155c0797df4ca3bfd36bbf6e55a8065fb63b5803189d",
+      "size": 567
+    },
+    {
+      "path": "shared/layout.ts",
+      "hash": "82b09af1b9ecbab9e3570409d8e354db554765cb492b8657c29009c0a48c9b53",
+      "size": 1864
+    },
+    {
+      "path": "shared/pages.ts",
+      "hash": "d487c2d4ef0b6771aca113609b4a8ad3de1bede9f7c3f9c34df7693cd883ecfc",
+      "size": 4606
+    },
+    {
+      "path": "shared/redirects.ts",
+      "hash": "8684cb6d9748d88e0be37580eda0f49ae05980827efd05a47f453c65c2bc52bb",
+      "size": 1658
+    },
+    {
+      "path": "shared/seo.ts",
+      "hash": "ec9e26ead419a9d39c33a97069c0eadccdd2ef1488797f5b584147e6be9741c3",
+      "size": 333
+    },
+    {
+      "path": "shared/settings.ts",
+      "hash": "b23ca0f64bc4bf86e114fcf83a9af228dbdda3cd9041770b1855628398061b58",
+      "size": 806
+    },
+    {
+      "path": "shared/shade-theme.website.json",
+      "hash": "2d56a6b23594fcf36cb2bd6c12c5bfbc35ca7fd167801f13447f158d2c77f81e",
+      "size": 1266
+    },
+    {
+      "path": "shared/starters.ts",
+      "hash": "2694807c7bc42d958f152230692782540770ed8e1e7e2fb8c3e203e157c39695",
+      "size": 4725
+    },
+    {
+      "path": "shared/structured-data.ts",
+      "hash": "8da6219138ac711851ff6f8ccfde264717071b2c87609a3715ccf6f427ab2746",
+      "size": 4189
+    },
+    {
+      "path": "shared/styles.ts",
+      "hash": "cc9c8f1e486ab05f9269709dd80c4c65d31cca028f8776abd86bd781eb6db8bc",
+      "size": 703
+    },
+    {
+      "path": "shared/theme.ts",
+      "hash": "13c114094d0e5e5671675430e0658ba10a8272ef750c2c32cd086fc84e7203af",
+      "size": 4558
+    }
+  ],
+  "kind": "package",
+  "signature": {
+    "key": "main",
+    "value": "lEuICouHEuXx+xySO5s8TjqS/KDX8x4r5Mjo+guE78MIyh8r+btyeklHr2Y/EfRpS0uuKQN7zyDn5u1TXp5HDA=="
+  }
+}

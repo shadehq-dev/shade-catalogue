@@ -1,0 +1,257 @@
+{
+  "format": 3,
+  "name": "editorial",
+  "version": "0.1.0",
+  "shade": "^0.1.0-next.0",
+  "description": "Scheduled publishing, review requests, releases, translation state and comment threads for entries.",
+  "capabilities": {
+    "http": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "DELETE /comments/:id (session)",
+        "DELETE /preview-shares/:id (session)",
+        "DELETE /releases/:id (session)",
+        "DELETE /releases/:id/items/:item (session)",
+        "GET /badge (session)",
+        "GET /mentionable (session)",
+        "GET /releases (session)",
+        "GET /releases/:id (session)",
+        "GET /releases/:id/preview-shares (session)",
+        "GET /releases/for (session)",
+        "GET /reviews (session)",
+        "GET /reviews/count (session)",
+        "GET /reviews/for (session)",
+        "GET /reviews/inbox (session)",
+        "GET /schedules (session)",
+        "GET /schedules/upcoming (session)",
+        "GET /threads (session)",
+        "GET /translations (session)",
+        "GET /translations/column (session)",
+        "POST /releases (session)",
+        "POST /releases/:id/items (session)",
+        "POST /releases/:id/preview (session)",
+        "POST /releases/:id/publish (session)",
+        "POST /reviews (session)",
+        "POST /reviews/:id/approve (session)",
+        "POST /reviews/:id/send-back (session)",
+        "POST /reviews/:id/withdraw (session)",
+        "POST /schedules (session)",
+        "POST /schedules/:id/cancel (session)",
+        "POST /threads (session)",
+        "POST /threads/:id/comments (session)",
+        "POST /translations/done (session)",
+        "PUT /comments/:id (session)",
+        "PUT /releases/:id (session)",
+        "PUT /threads/:id/resolved (session)"
+      ]
+    },
+    "queue": {
+      "need": "required",
+      "params": {
+        "data": {
+          "personal": "none",
+          "purpose": "editorial.privacy.jobs"
+        },
+        "queues": {
+          "publish": {
+            "backoffMs": 60000,
+            "concurrency": 2,
+            "retries": 5,
+            "timeoutMs": 55000
+          }
+        }
+      },
+      "lines": [
+        "publish"
+      ]
+    },
+    "subscribe": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "hears entries.entry.deleted",
+        "hears entries.entry.saved"
+      ]
+    },
+    "dashPlaces": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "entryActions release",
+        "entryActions review-submit",
+        "entryActions schedule",
+        "entryChips comments",
+        "entryChips release",
+        "entryChips review",
+        "entryChips translations",
+        "entryColumns translations",
+        "panels *",
+        "widgets scheduled",
+        "widgets waiting-for-review"
+      ]
+    }
+  },
+  "uses": [],
+  "bundled": [],
+  "dashPlaces": {
+    "widgets": [
+      "scheduled",
+      "waiting-for-review"
+    ],
+    "panels": [
+      "*"
+    ],
+    "entryActions": [
+      "release",
+      "review-submit",
+      "schedule"
+    ],
+    "entryChips": [
+      "comments",
+      "release",
+      "review",
+      "translations"
+    ],
+    "entryColumns": [
+      "translations"
+    ]
+  },
+  "files": [
+    {
+      "path": "dash-dist/chunks/chunk-6DMYPNOL.mjs",
+      "hash": "b43830f5fd351f67359b3bcbc526c7e76cdc296ac129b164d449a1e36e448eda",
+      "size": 3726
+    },
+    {
+      "path": "dash-dist/chunks/chunk-EC2CDZ7M.mjs",
+      "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "dash-dist/chunks/chunk-TZF76YWT.mjs",
+      "hash": "8ebfc0858c8bc90a9dc902f2788b50f6cef65ad5b5c6bb964747d7e2da8585eb",
+      "size": 4285
+    },
+    {
+      "path": "dash-dist/dash/CommentsChip.mjs",
+      "hash": "357a43dd17f16c7159fa42f319f851fe5bdf83600cbb4cf44d07958705952a0e",
+      "size": 844
+    },
+    {
+      "path": "dash-dist/dash/CommentsPanel.mjs",
+      "hash": "0772179ea13b2e105eee1eccf52fb920242f500cd787ef2cf7cf2fec49430a84",
+      "size": 6930
+    },
+    {
+      "path": "dash-dist/dash/ReleaseAction.mjs",
+      "hash": "c467f88ec171ed33deee7db4e414944ed2ac51cd952998054016311bd847693d",
+      "size": 4372
+    },
+    {
+      "path": "dash-dist/dash/ReleaseChip.mjs",
+      "hash": "dd40766b0374d482c54bab071fe2764177e700c07bd5f42d70e42e9febcaf129",
+      "size": 863
+    },
+    {
+      "path": "dash-dist/dash/ReleasePage.mjs",
+      "hash": "acaf8566381896b6f6f32fa89143b3de5a56cb35f795d4baf73bd8384b3de7bf",
+      "size": 12399
+    },
+    {
+      "path": "dash-dist/dash/ReleasesPage.mjs",
+      "hash": "cc44690ee41d932bab73b507bd6a6e3620831c0c76f3804b23c5263d759b302d",
+      "size": 4943
+    },
+    {
+      "path": "dash-dist/dash/ReviewChip.mjs",
+      "hash": "993dfbab5c578a9372aa05b5fd2d25823753cf7ff380bfa6c2ed84789c9727d1",
+      "size": 2176
+    },
+    {
+      "path": "dash-dist/dash/ReviewsPage.mjs",
+      "hash": "a150e13a19fc7c92fddedee657052db8935cad86bfd4d97b95bc77726053b9d4",
+      "size": 5571
+    },
+    {
+      "path": "dash-dist/dash/ReviewSubmitAction.mjs",
+      "hash": "c48e7d977c8c81c40818cce87daf4b06fbd725cf969e99289760f55e37b92f04",
+      "size": 2498
+    },
+    {
+      "path": "dash-dist/dash/ReviewsWidget.mjs",
+      "hash": "5ffec6709b80306ea7ccb8e89084c73d768509b64ddd9ff7905f154a3c8e8a2a",
+      "size": 1381
+    },
+    {
+      "path": "dash-dist/dash/ScheduleAction.mjs",
+      "hash": "cfe3a4ff1af300d2a878da7160db6710dfa91a68165c2631ba8eb41e42330410",
+      "size": 1394
+    },
+    {
+      "path": "dash-dist/dash/ScheduledWidget.mjs",
+      "hash": "67eb22189effc806234006551ae7934e0624c50314b97175b4444b676b75a8c4",
+      "size": 1992
+    },
+    {
+      "path": "dash-dist/dash/TranslationsChip.mjs",
+      "hash": "d314dcb02611df5b8d70143fe47b20d80d48c1ef92f1a292926e6f466af18e0c",
+      "size": 867
+    },
+    {
+      "path": "dash-dist/dash/TranslationsPanel.mjs",
+      "hash": "e13ed7d8b5c4f2386a788ed8f92cf11641b150b0f9bf43d5051e5afe034e882f",
+      "size": 2591
+    },
+    {
+      "path": "dash-dist/style.css",
+      "hash": "869670b723e64c242cbdf8aacb8f72d175be8b88e6b7068b47a58e757727f28e",
+      "size": 8619
+    },
+    {
+      "path": "dash/locales/en.json",
+      "hash": "00564e09ee1c3811304b00f2e6910396133458d4733d34fc35143649cfba2d2a",
+      "size": 11287
+    },
+    {
+      "path": "dash/locales/nl.json",
+      "hash": "940213226ac7dd99f107749ad1bebeacf160287d286b8f6c919610f51f7e2284",
+      "size": 11986
+    },
+    {
+      "path": "migrations/0000_editorial.sql",
+      "hash": "25a7d4f92f21f9d6b8eabba8482aada4b9ced2565c557965dc269c8c4b052ab7",
+      "size": 8179
+    },
+    {
+      "path": "migrations/meta/_journal.json",
+      "hash": "39ed97ed0f0126629086d909bba110bd8dd0933514e70c3e7f3f456405882929",
+      "size": 203
+    },
+    {
+      "path": "migrations/meta/0000_snapshot.json",
+      "hash": "281bf53de3f74f226f762ce1d69b03c6496565fde6a5c3052e66c490ebb33be0",
+      "size": 27287
+    },
+    {
+      "path": "module.mjs",
+      "hash": "0e34977012a6ebc6a18de09c74b550ccee3ab3ea47ececa4de2af0d948eb9426",
+      "size": 91861
+    },
+    {
+      "path": "shared/actions.ts",
+      "hash": "3b71d41cca2a2d4b497eb5332305bc687cad7ea5902831d0aad1e8bd3bc1e89b",
+      "size": 1688
+    },
+    {
+      "path": "shared/schema.ts",
+      "hash": "544cd77d71cbe482c06d855039920547345e2425bf18782ac788d845baa2fae7",
+      "size": 9262
+    }
+  ],
+  "kind": "package",
+  "signature": {
+    "key": "main",
+    "value": "BZbyczbqxBl9bWBIQ19d6+pia4n3DJMqmJLXPP4tLVmhQoigfwzr7vZmkToIwq3EHxK4QvNc82uWlPwpqxA4Dw=="
+  }
+}

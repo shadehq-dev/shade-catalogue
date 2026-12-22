@@ -1,0 +1,1474 @@
+// module.ts
+import { defineModule } from "@shadestack/module-sdk/server";
+
+// shared/actions.ts
+var EDITORIAL_ACTIONS = {
+  /** See the releases and what is in them. */
+  "editorial.releases.read": ["never-package", "never-ai"],
+  /** Create releases, change what is in them, publish or schedule them. Publishing also needs each item's publish permission. */
+  "editorial.releases.manage": ["never-package", "never-ai"],
+  /**
+   * The AI's tools (MCP): reading schedules, review requests, releases, out-of-date translations and comment threads,
+   * each only of collections the AI may read itself.
+   */
+  "editorial.ai.read": [],
+  /** The AI's tools that write: submitting for review and adding a comment, each only where the AI may update the entry. */
+  "editorial.ai.write": []
+};
+
+// server/editorial.sql.ts
+import { sql } from "drizzle-orm";
+import { check, index, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { createdAt, id, teamMemberReference } from "@shadestack/module-sdk/server";
+var editorialSchedules = pgTable("editorial_schedules", {
+  id: id(),
+  /** `entry` or `release`. */
+  targetType: text("target_type").notNull(),
+  /** The entry's collection; empty for a release. */
+  collection: text("collection").notNull().default(""),
+  targetId: text("target_id").notNull(),
+  /** `publish` or `unpublish`. */
+  action: text("action").notNull(),
+  /** The version a publish puts live: the latest when it was scheduled. Null: unpublish, or a release. */
+  versionId: text("version_id"),
+  runAt: timestamp("run_at", { withTimezone: true }).notNull(),
+  /**
+   * `pending`, `running` (claimed by its job, at `claimed_at`: a try that crashed leaves it, and the job takes it again
+   * after `RUNNING_GIVES_UP_MS`), `done`, `failed` or `canceled`.
+   */
+  status: text("status").notNull().default("pending"),
+  /** SHADE's member run the job publishes under (`startMemberRun`); ended once the schedule ran or was canceled. */
+  memberRun: uuid("member_run"),
+  createdBy: teamMemberReference("created_by"),
+  createdAt: createdAt(),
+  claimedAt: timestamp("claimed_at", { withTimezone: true }),
+  ranAt: timestamp("ran_at", { withTimezone: true }),
+  error: text("error")
+}, (t) => [
+  check("editorial_schedules_status_check", sql`${t.status} in ('pending', 'running', 'done', 'failed', 'canceled')`),
+  uniqueIndex("editorial_schedules_pending_idx").on(t.targetType, t.collection, t.targetId, t.action).where(sql`${t.status} = 'pending'`),
+  index("editorial_schedules_due_idx").on(t.runAt).where(sql`${t.status} = 'pending'`)
+]);
+var editorialReviewRequests = pgTable("editorial_review_requests", {
+  id: id(),
+  collection: text("collection").notNull(),
+  entryId: text("entry_id").notNull(),
+  versionId: uuid("version_id").notNull(),
+  /** `pending`, `approved`, `sent-back`, `withdrawn` or `superseded`. */
+  status: text("status").notNull().default("pending"),
+  note: text("note"),
+  /** The reviewer's comment (required to send back); it is also a message in the entry's review thread. */
+  comment: text("comment"),
+  submittedBy: teamMemberReference("submitted_by"),
+  reviewedBy: teamMemberReference("reviewed_by"),
+  createdAt: createdAt(),
+  decidedAt: timestamp("decided_at", { withTimezone: true })
+}, (t) => [
+  check("editorial_review_requests_status_check", sql`${t.status} in ('pending', 'approved', 'sent-back', 'withdrawn', 'superseded')`),
+  uniqueIndex("editorial_review_requests_pending_idx").on(t.collection, t.entryId).where(sql`${t.status} = 'pending'`),
+  index("editorial_review_requests_entry_idx").on(t.collection, t.entryId)
+]);
+var editorialReleases = pgTable("editorial_releases", {
+  id: id(),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  /** `open` or `published`. */
+  status: text("status").notNull().default("open"),
+  error: text("error"),
+  createdBy: teamMemberReference("created_by"),
+  createdAt: createdAt(),
+  publishedBy: teamMemberReference("published_by"),
+  publishedAt: timestamp("published_at", { withTimezone: true })
+}, (t) => [
+  check("editorial_releases_status_check", sql`${t.status} in ('open', 'published')`),
+  index("editorial_releases_status_idx").on(t.status, t.createdAt)
+]);
+var editorialReleaseEntries = pgTable("editorial_release_entries", {
+  id: id(),
+  releaseId: uuid("release_id").notNull().references(() => editorialReleases.id, { onDelete: "cascade" }),
+  collection: text("collection").notNull(),
+  entryId: text("entry_id").notNull(),
+  /** `publish` or `unpublish`. */
+  action: text("action").notNull().default("publish"),
+  /** The version a publish puts live: the latest when it was added. Null: unpublish. */
+  versionId: text("version_id"),
+  addedBy: teamMemberReference("added_by"),
+  addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow()
+}, (t) => [
+  check("editorial_release_entries_action_check", sql`${t.action} in ('publish', 'unpublish')`),
+  uniqueIndex("editorial_release_entries_item_idx").on(t.releaseId, t.collection, t.entryId),
+  index("editorial_release_entries_entry_idx").on(t.collection, t.entryId)
+]);
+var editorialOutdatedTranslations = pgTable("editorial_outdated_translations", {
+  collection: text("collection").notNull(),
+  /** The entry's id, lowercase. */
+  entryId: text("entry_id").notNull(),
+  locale: text("locale").notNull(),
+  path: text("path").notNull()
+}, (t) => [primaryKey({ columns: [t.collection, t.entryId, t.locale, t.path] })]);
+var editorialTextMarks = pgTable("editorial_text_marks", {
+  collection: text("collection").notNull(),
+  entryId: text("entry_id").notNull(),
+  /** The language; `''` for the default one. */
+  locale: text("locale").notNull(),
+  path: text("path").notNull(),
+  /** SHA-256 of the text, base64url. */
+  hash: text("hash").notNull()
+}, (t) => [primaryKey({ columns: [t.collection, t.entryId, t.locale, t.path] })]);
+var editorialThreads = pgTable("editorial_threads", {
+  id: id(),
+  collection: text("collection").notNull(),
+  entryId: text("entry_id").notNull(),
+  fieldPath: text("field_path"),
+  /** `comment` or `review`. */
+  kind: text("kind").notNull().default("comment"),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  resolvedBy: teamMemberReference("resolved_by"),
+  createdBy: teamMemberReference("created_by"),
+  createdAt: createdAt()
+}, (t) => [
+  check("editorial_threads_kind_check", sql`${t.kind} in ('comment', 'review')`),
+  index("editorial_threads_entry_idx").on(t.collection, t.entryId, t.createdAt)
+]);
+var editorialComments = pgTable("editorial_comments", {
+  id: id(),
+  threadId: uuid("thread_id").notNull().references(() => editorialThreads.id, { onDelete: "cascade" }),
+  /** At most 4000 characters. */
+  body: text("body").notNull(),
+  authorId: teamMemberReference("author_id"),
+  /** The team members it mentions (`@`), by id. */
+  mentions: uuid("mentions").array().notNull().default(sql`'{}'::uuid[]`),
+  createdAt: createdAt(),
+  editedAt: timestamp("edited_at", { withTimezone: true })
+}, (t) => [
+  check("editorial_comments_body_check", sql`char_length(${t.body}) between 1 and 4000`),
+  index("editorial_comments_thread_idx").on(t.threadId, t.createdAt)
+]);
+var editorialTrashedEntries = pgTable("editorial_trashed_entries", {
+  collection: text("collection").notNull(),
+  entryId: text("entry_id").notNull(),
+  trashedAt: timestamp("trashed_at", { withTimezone: true }).notNull().defaultNow()
+}, (t) => [primaryKey({ columns: [t.collection, t.entryId] })]);
+
+// server/kept-versions.ts
+import { and, eq, inArray, isNotNull, sql as sql2 } from "drizzle-orm";
+var keptVersions = (db, collection, entryId) => {
+  const s = editorialSchedules;
+  const r = editorialReviewRequests;
+  const i = editorialReleaseEntries;
+  return db.select({ versionId: sql2`lower(${i.versionId})` }).from(i).innerJoin(editorialReleases, eq(editorialReleases.id, i.releaseId)).where(and(eq(i.collection, collection), entryId === void 0 ? void 0 : eq(i.entryId, entryId), eq(i.action, "publish"), isNotNull(i.versionId), eq(editorialReleases.status, "open"))).union(db.select({ versionId: sql2`lower(${s.versionId})` }).from(s).where(and(eq(s.targetType, "entry"), eq(s.collection, collection), entryId === void 0 ? void 0 : eq(s.targetId, entryId), eq(s.action, "publish"), inArray(s.status, ["pending", "running"]), isNotNull(s.versionId)))).union(db.select({ versionId: sql2`lower(${r.versionId}::text)` }).from(r).where(and(eq(r.collection, collection), entryId === void 0 ? void 0 : eq(r.entryId, entryId), eq(r.status, "pending"))));
+};
+
+// server/mcp.ts
+import { and as and8, asc as asc4, count as count4, desc as desc4, eq as eq8, inArray as inArray7 } from "drizzle-orm";
+import * as z2 from "zod";
+import { assertCan as assertCan6, can as can4, defineMcpTool, notFound as notFound6 } from "@shadestack/module-sdk/server";
+
+// server/common.ts
+import { entryTitle, forbidden, getEntry, isShadeError, notFound, teamMemberNames, unauthorized, validation } from "@shadestack/module-sdk/server";
+import { getCollection } from "@shadestack/module-sdk/shared";
+var actionOn = (collection, verb) => `collections.${collection}.${verb}`;
+function assertPerson(ctx) {
+  const actor = ctx.actor;
+  if (!actor) throw unauthorized();
+  if (actor.role === "package" || actor.role === "system" || actor.role === "program") throw forbidden({ key: "editorial.errors.peopleOnly" }, "Only a signed-in team member may do this");
+}
+async function entryState(ctx, collection, id2, liveKey, liveMessage) {
+  const config = getCollection(collection);
+  if (!config) throw notFound({ key: "editorial.errors.collectionNotFound" }, "Collection not found");
+  if (config.drafts === false) throw validation({ key: liveKey }, liveMessage);
+  const entry = await getEntry(ctx, collection, id2);
+  return {
+    title: entryTitle(collection, entry.data),
+    status: entry.meta.status,
+    latestVersionId: entry.meta.latestVersionId,
+    publishedVersionId: entry.meta.publishedVersionId,
+    hasUnpublishedChanges: entry.meta.hasUnpublishedChanges
+  };
+}
+function namesOf(ctx, ids) {
+  return teamMemberNames(ctx.db, ids);
+}
+var personOf = (names, id2) => id2 ? { id: id2, name: names.get(id2) ?? "" } : null;
+function reasonOf(error) {
+  if (isShadeError(error)) {
+    const issues = error.issues?.map((issue) => issue.message).filter(Boolean) ?? [];
+    return [error.message, ...issues].join(" ").slice(0, 500);
+  }
+  return "Publishing failed";
+}
+
+// server/comments.ts
+import { and as and2, asc, count, eq as eq2, inArray as inArray2, isNull, sql as sql3 } from "drizzle-orm";
+import {
+  assertCan,
+  assertMayChangeEntry,
+  can,
+  forbidden as forbidden2,
+  getEntry as getEntry2,
+  inTransaction,
+  normalizeUuid,
+  notFound as notFound2,
+  parseInput,
+  recordAudit,
+  teamMemberIdOf,
+  validation as validation2
+} from "@shadestack/module-sdk/server";
+
+// shared/schema.ts
+import * as z from "zod";
+import { Id } from "@shadestack/module-sdk/shared";
+var Target = {
+  collection: z.string().min(1).max(100),
+  id: z.string().min(1).max(100)
+};
+var EntryTarget = z.object(Target);
+var ScheduleAction = z.enum(["publish", "unpublish"]);
+var ScheduleStatus = z.enum(["pending", "running", "done", "failed", "canceled"]);
+var ScheduleTarget = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("entry"), ...Target }),
+  z.object({ type: z.literal("release"), id: Id })
+]);
+var CreateScheduleInput = z.object({
+  target: ScheduleTarget,
+  action: ScheduleAction,
+  /** The day and time in the site's time zone. */
+  date: z.iso.date(),
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a time such as 09:00")
+});
+var ScheduleQuery = z.object({
+  type: z.enum(["entry", "release"]),
+  collection: z.string().max(100).optional(),
+  id: z.string().min(1).max(100)
+});
+var ReviewStatus = z.enum(["pending", "approved", "sent-back", "withdrawn", "superseded"]);
+var SubmitReviewInput = z.object({ ...Target, note: z.string().trim().max(500).optional() });
+var ApproveReviewInput = z.object({ comment: z.string().trim().max(1e3).optional() });
+var SendBackReviewInput = z.object({ comment: z.string().trim().refine((value) => value.length >= 1, { message: "Required", params: { key: "editorial.errors.required" } }).max(1e3) });
+var ReleaseStatus = z.enum(["open", "published"]);
+var ReleaseEntryAction = z.enum(["publish", "unpublish"]);
+var CreateReleaseInput = z.object({
+  name: z.string().trim().refine((value) => value.length >= 1, { message: "Required", params: { key: "editorial.errors.required" } }).max(120),
+  description: z.string().trim().max(1e3).default("")
+});
+var UpdateReleaseInput = CreateReleaseInput;
+var ReleaseListQuery = z.object({ status: ReleaseStatus.optional() });
+var AddToReleaseInput = EntryTarget.extend({ action: ReleaseEntryAction.default("publish") });
+var PublishReleaseInput = z.object({ note: z.string().trim().max(500).optional() });
+var ReleasePreviewInput = z.object({
+  frontendId: z.uuid().optional(),
+  locale: z.string().max(10).optional(),
+  shareHours: z.number().int().min(1).max(168).optional()
+});
+var TranslationDoneInput = z.object({
+  /** One of the site's other languages. */
+  locale: z.string().min(1).max(20),
+  /** A translatable field of the entry, as the entry reads (`title`, `items.0.label`). */
+  path: z.string().min(1).max(300)
+});
+var ColumnQuery = z.object({
+  collection: z.string().min(1).max(100),
+  ids: z.string().max(4e4).optional(),
+  filter: z.enum(["outdated"]).optional()
+});
+var COMMENT_MAX = 4e3;
+var Body = z.string().trim().refine((value) => value.length >= 1, { message: "Required", params: { key: "editorial.errors.required" } }).max(COMMENT_MAX);
+var Mentions = z.array(Id).max(20).default([]);
+var CreateThreadInput = z.object({ ...Target, fieldPath: z.string().min(1).max(300).optional(), body: Body, mentions: Mentions });
+var CommentInput = z.object({ body: Body, mentions: Mentions });
+var ResolveInput = z.object({ resolved: z.boolean() });
+
+// server/comments.ts
+async function entryOf(ctx, collection, id2) {
+  return { id: (await getEntry2(ctx, collection, id2)).id };
+}
+async function assertMayWrite(ctx, collection, entryId) {
+  assertCan(ctx.actor, actionOn(collection, "update"));
+  const entry = await entryOf(ctx, collection, entryId);
+  await assertMayChangeEntry(ctx, collection, entry.id, "update");
+  return entry.id;
+}
+async function checkMentions(ctx, ids) {
+  const unique = [...new Set(ids.map((id2) => id2.toLowerCase()))];
+  if (!unique.length) return [];
+  const names = await namesOf(ctx, unique);
+  if (unique.some((id2) => !names.has(id2))) throw validation2({ key: "editorial.errors.unknownMention" }, "Mention team members only", [{ path: "mentions", message: "Not a team member", key: "editorial.errors.unknownMention" }]);
+  return unique;
+}
+async function threadsOf(ctx, rows) {
+  if (!rows.length) return [];
+  const all = await ctx.db.select().from(editorialComments).where(inArray2(editorialComments.threadId, rows.map((row) => row.id))).orderBy(asc(editorialComments.createdAt), asc(editorialComments.id));
+  const names = await namesOf(ctx, [...rows.flatMap((row) => [row.createdBy, row.resolvedBy]), ...all.flatMap((row) => [row.authorId, ...row.mentions])]);
+  const commentOf = (row) => ({
+    id: row.id,
+    body: row.body,
+    author: personOf(names, row.authorId),
+    mentions: row.mentions.map((id2) => personOf(names, id2)),
+    createdAt: row.createdAt.toISOString(),
+    editedAt: row.editedAt?.toISOString() ?? null
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    collection: row.collection,
+    entryId: row.entryId,
+    fieldPath: row.fieldPath,
+    kind: row.kind,
+    resolvedAt: row.resolvedAt?.toISOString() ?? null,
+    resolvedBy: personOf(names, row.resolvedBy),
+    createdBy: personOf(names, row.createdBy),
+    createdAt: row.createdAt.toISOString(),
+    comments: all.filter((comment) => comment.threadId === row.id).map(commentOf)
+  }));
+}
+async function threadRow(ctx, id2) {
+  const key = normalizeUuid(id2);
+  const [row] = key ? await ctx.db.select().from(editorialThreads).where(eq2(editorialThreads.id, key)) : [];
+  if (!row) throw notFound2({ key: "editorial.errors.threadNotFound" }, "Thread not found");
+  return row;
+}
+async function commentRow(ctx, id2) {
+  const key = normalizeUuid(id2);
+  const [row] = key ? await ctx.db.select({ comment: editorialComments, thread: editorialThreads }).from(editorialComments).innerJoin(editorialThreads, eq2(editorialThreads.id, editorialComments.threadId)).where(eq2(editorialComments.id, key)) : [];
+  if (!row) throw notFound2({ key: "editorial.errors.commentNotFound" }, "Comment not found");
+  return row;
+}
+async function listThreads(ctx, query) {
+  const { collection, id: id2 } = parseInput(EntryTarget, query);
+  assertCan(ctx.actor, actionOn(collection, "read"));
+  const entry = await entryOf(ctx, collection, id2);
+  const rows = await ctx.db.select().from(editorialThreads).where(and2(eq2(editorialThreads.collection, collection), eq2(editorialThreads.entryId, entry.id))).orderBy(asc(editorialThreads.createdAt)).limit(200);
+  return threadsOf(ctx, rows);
+}
+async function createThread(ctx, input) {
+  assertPerson(ctx);
+  const { collection, id: id2, fieldPath, body, mentions } = parseInput(CreateThreadInput, input);
+  const entryId = await assertMayWrite(ctx, collection, id2);
+  const mentioned = await checkMentions(ctx, mentions);
+  const author = teamMemberIdOf(ctx);
+  const row = await inTransaction(ctx, async ({ db: tx }) => {
+    const [thread] = await tx.insert(editorialThreads).values({ collection, entryId, fieldPath: fieldPath ?? null, kind: "comment", createdBy: author }).returning();
+    const [comment] = await tx.insert(editorialComments).values({ threadId: thread.id, body, authorId: author, mentions: mentioned }).returning();
+    await recordAudit(tx, ctx, { action: "editorial.comments.create", targetType: collection, targetId: entryId, summary: "Started a comment thread", meta: { threadId: thread.id, commentId: comment.id, ...fieldPath ? { fieldPath } : {}, ...mentioned.length ? { mentions: mentioned } : {} } });
+    return thread;
+  });
+  return (await threadsOf(ctx, [row]))[0];
+}
+async function replyToThread(ctx, threadId, input) {
+  assertPerson(ctx);
+  const thread = await threadRow(ctx, threadId);
+  const { body, mentions } = parseInput(CommentInput, input);
+  await assertMayWrite(ctx, thread.collection, thread.entryId);
+  const mentioned = await checkMentions(ctx, mentions);
+  await inTransaction(ctx, async ({ db: tx }) => {
+    const [comment] = await tx.insert(editorialComments).values({ threadId: thread.id, body, authorId: teamMemberIdOf(ctx), mentions: mentioned }).returning();
+    await tx.update(editorialThreads).set({ resolvedAt: null, resolvedBy: null }).where(eq2(editorialThreads.id, thread.id));
+    await recordAudit(tx, ctx, { action: "editorial.comments.reply", targetType: thread.collection, targetId: thread.entryId, summary: "Replied in a comment thread", meta: { threadId: thread.id, commentId: comment.id, ...mentioned.length ? { mentions: mentioned } : {} } });
+  });
+  return (await threadsOf(ctx, [await threadRow(ctx, thread.id)]))[0];
+}
+async function editComment(ctx, commentId, input) {
+  assertPerson(ctx);
+  const { comment, thread } = await commentRow(ctx, commentId);
+  const { body, mentions } = parseInput(CommentInput, input);
+  if (!comment.authorId || comment.authorId !== teamMemberIdOf(ctx)) throw forbidden2({ key: "editorial.errors.ownCommentsOnly" }, "You may change only your own comments");
+  await assertMayWrite(ctx, thread.collection, thread.entryId);
+  const mentioned = await checkMentions(ctx, mentions);
+  await inTransaction(ctx, async ({ db: tx }) => {
+    await tx.update(editorialComments).set({ body, mentions: mentioned, editedAt: /* @__PURE__ */ new Date() }).where(eq2(editorialComments.id, comment.id));
+    await recordAudit(tx, ctx, { action: "editorial.comments.edit", targetType: thread.collection, targetId: thread.entryId, summary: "Changed a comment", meta: { threadId: thread.id, commentId: comment.id } });
+  });
+  return (await threadsOf(ctx, [thread]))[0];
+}
+async function deleteComment(ctx, commentId) {
+  assertPerson(ctx);
+  const { comment, thread } = await commentRow(ctx, commentId);
+  const own = !!comment.authorId && comment.authorId === teamMemberIdOf(ctx);
+  if (own) await assertMayWrite(ctx, thread.collection, thread.entryId);
+  else if (ctx.actor?.role !== "admin") throw forbidden2({ key: "editorial.errors.ownCommentsOnly" }, "You may delete only your own comments");
+  await inTransaction(ctx, async ({ db: tx }) => {
+    await tx.delete(editorialComments).where(eq2(editorialComments.id, comment.id));
+    const [left] = await tx.select({ n: count() }).from(editorialComments).where(eq2(editorialComments.threadId, thread.id));
+    if (!left?.n) await tx.delete(editorialThreads).where(eq2(editorialThreads.id, thread.id));
+    await recordAudit(tx, ctx, { action: "editorial.comments.delete", targetType: thread.collection, targetId: thread.entryId, summary: own ? "Deleted a comment" : "Deleted another team member's comment", meta: { threadId: thread.id, commentId: comment.id } });
+  });
+}
+async function resolveThread(ctx, threadId, input) {
+  assertPerson(ctx);
+  const thread = await threadRow(ctx, threadId);
+  const { resolved } = parseInput(ResolveInput, input);
+  await assertMayWrite(ctx, thread.collection, thread.entryId);
+  const row = await inTransaction(ctx, async ({ db: tx }) => {
+    const [changed] = await tx.update(editorialThreads).set(resolved ? { resolvedAt: /* @__PURE__ */ new Date(), resolvedBy: teamMemberIdOf(ctx) } : { resolvedAt: null, resolvedBy: null }).where(eq2(editorialThreads.id, thread.id)).returning();
+    await recordAudit(tx, ctx, { action: resolved ? "editorial.comments.resolve" : "editorial.comments.reopen", targetType: thread.collection, targetId: thread.entryId, summary: resolved ? "Resolved a comment thread" : "Reopened a comment thread", meta: { threadId: thread.id } });
+    return changed;
+  });
+  return (await threadsOf(ctx, [row]))[0];
+}
+async function addReviewMessage(tx, ctx, collection, entryId, body) {
+  const author = teamMemberIdOf(ctx);
+  const [open] = await tx.select({ id: editorialThreads.id }).from(editorialThreads).where(and2(eq2(editorialThreads.collection, collection), eq2(editorialThreads.entryId, entryId), eq2(editorialThreads.kind, "review"), isNull(editorialThreads.resolvedAt))).limit(1);
+  const threadId = open?.id ?? (await tx.insert(editorialThreads).values({ collection, entryId, kind: "review", createdBy: author }).returning({ id: editorialThreads.id }))[0].id;
+  await tx.insert(editorialComments).values({ threadId, body: body.slice(0, 4e3), authorId: author });
+}
+async function countMentions(ctx) {
+  assertPerson(ctx);
+  const me = teamMemberIdOf(ctx);
+  if (!me) return 0;
+  const rows = await ctx.db.selectDistinct({ id: editorialThreads.id, collection: editorialThreads.collection }).from(editorialThreads).innerJoin(editorialComments, eq2(editorialComments.threadId, editorialThreads.id)).where(and2(isNull(editorialThreads.resolvedAt), sql3`${me}::uuid = any(${editorialComments.mentions})`));
+  return rows.filter((row) => can(ctx.actor, actionOn(row.collection, "read"))).length;
+}
+async function mentionable(ctx) {
+  assertPerson(ctx);
+  const ids = /* @__PURE__ */ new Set();
+  const me = teamMemberIdOf(ctx);
+  if (me) ids.add(me);
+  const add = (rows) => rows.forEach((row) => row.id && ids.add(row.id));
+  add(await ctx.db.selectDistinct({ id: editorialComments.authorId }).from(editorialComments).limit(500));
+  add(await ctx.db.selectDistinct({ id: editorialSchedules.createdBy }).from(editorialSchedules).limit(500));
+  add(await ctx.db.selectDistinct({ id: editorialReviewRequests.submittedBy }).from(editorialReviewRequests).limit(500));
+  add(await ctx.db.selectDistinct({ id: editorialReviewRequests.reviewedBy }).from(editorialReviewRequests).limit(500));
+  add(await ctx.db.selectDistinct({ id: editorialReleases.createdBy }).from(editorialReleases).limit(500));
+  const names = await namesOf(ctx, [...ids]);
+  return [...names].map(([id2, name]) => ({ id: id2, name })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// server/reviews.ts
+import { and as and3, count as count2, desc, eq as eq3, inArray as inArray3 } from "drizzle-orm";
+import {
+  assertCan as assertCan2,
+  assertMayChangeEntry as assertMayChangeEntry2,
+  can as can2,
+  conflict,
+  inTransaction as inTransaction2,
+  lockLatestVersion,
+  normalizeUuid as normalizeUuid2,
+  notFound as notFound3,
+  parseInput as parseInput2,
+  publishMany,
+  recordAudit as recordAudit2,
+  teamMemberIdOf as teamMemberIdOf2,
+  validation as validation3
+} from "@shadestack/module-sdk/server";
+var stateOf = (ctx, collection, id2) => entryState(ctx, collection, id2, "editorial.errors.liveNoReview", "Entries of this collection are live when saved: there is nothing to review");
+async function requestsOf(ctx, rows) {
+  const names = await namesOf(ctx, rows.flatMap((row) => [row.submittedBy, row.reviewedBy]));
+  return Promise.all(rows.map(async (row) => {
+    const state = await stateOf(ctx, row.collection, row.entryId).catch(() => null);
+    return {
+      id: row.id,
+      collection: row.collection,
+      entryId: row.entryId,
+      title: state?.title ?? "",
+      versionId: row.versionId,
+      publishedVersionId: state?.publishedVersionId ?? null,
+      changedSince: row.status === "pending" && !!state?.latestVersionId && state.latestVersionId !== row.versionId,
+      status: row.status,
+      note: row.note,
+      comment: row.comment,
+      submittedBy: personOf(names, row.submittedBy),
+      reviewedBy: personOf(names, row.reviewedBy),
+      createdAt: row.createdAt.toISOString(),
+      decidedAt: row.decidedAt?.toISOString() ?? null
+    };
+  }));
+}
+async function submitForReview(ctx, input) {
+  const { collection, id: id2, note } = parseInput2(SubmitReviewInput, input);
+  assertCan2(ctx.actor, actionOn(collection, "update"));
+  await assertMayChangeEntry2(ctx, collection, id2, "update");
+  const state = await stateOf(ctx, collection, id2);
+  if (!state.latestVersionId) throw validation3({ key: "editorial.errors.saveFirst" }, "Save the entry first");
+  if (state.latestVersionId === state.publishedVersionId) throw conflict({ key: "editorial.errors.nothingNewToReview" }, "Nothing new to review: the latest version is already live");
+  const row = await inTransaction2(ctx, async ({ db: tx }) => {
+    if (await lockLatestVersion(tx, collection, id2) !== state.latestVersionId) throw conflict({ key: "editorial.errors.savedAgain" }, "This was saved again just now: try again");
+    await tx.update(editorialReviewRequests).set({ status: "superseded", decidedAt: /* @__PURE__ */ new Date() }).where(and3(eq3(editorialReviewRequests.collection, collection), eq3(editorialReviewRequests.entryId, id2), eq3(editorialReviewRequests.status, "pending")));
+    const [created] = await tx.insert(editorialReviewRequests).values({ collection, entryId: id2, versionId: state.latestVersionId, note: note || null, submittedBy: teamMemberIdOf2(ctx) }).returning();
+    await recordAudit2(tx, ctx, { action: "editorial.reviews.submit", targetType: collection, targetId: id2, summary: `Submitted "${state.title}" for review`, meta: { reviewId: created.id, versionId: state.latestVersionId, ...note ? { note } : {} } });
+    return created;
+  });
+  return (await requestsOf(ctx, [row]))[0];
+}
+async function listReviewRequests(ctx, query) {
+  const { collection, id: id2 } = parseInput2(EntryTarget, query);
+  assertCan2(ctx.actor, actionOn(collection, "read"));
+  const rows = await ctx.db.select().from(editorialReviewRequests).where(and3(eq3(editorialReviewRequests.collection, collection), eq3(editorialReviewRequests.entryId, id2))).orderBy(desc(editorialReviewRequests.createdAt)).limit(10);
+  return requestsOf(ctx, rows);
+}
+async function publishable(ctx) {
+  const waiting = await ctx.db.selectDistinct({ collection: editorialReviewRequests.collection }).from(editorialReviewRequests).where(eq3(editorialReviewRequests.status, "pending"));
+  return waiting.map((row) => row.collection).filter((slug) => can2(ctx.actor, actionOn(slug, "publish")));
+}
+var pendingFor = (collections) => and3(eq3(editorialReviewRequests.status, "pending"), inArray3(editorialReviewRequests.collection, [...collections]));
+async function getReviewQueue(ctx) {
+  assertPerson(ctx);
+  const collections = await publishable(ctx);
+  const rows = collections.length ? await ctx.db.select().from(editorialReviewRequests).where(pendingFor(collections)).orderBy(editorialReviewRequests.createdAt).limit(200) : [];
+  return requestsOf(ctx, rows);
+}
+async function countReviewQueue(ctx) {
+  assertPerson(ctx);
+  const collections = await publishable(ctx);
+  if (!collections.length) return 0;
+  const [row] = await ctx.db.select({ total: count2() }).from(editorialReviewRequests).where(pendingFor(collections));
+  return row?.total ?? 0;
+}
+async function reviewInbox(ctx) {
+  assertPerson(ctx);
+  const collections = await publishable(ctx);
+  const rows = collections.length ? await ctx.db.select().from(editorialReviewRequests).where(pendingFor(collections)).orderBy(desc(editorialReviewRequests.createdAt)).limit(20) : [];
+  return {
+    items: (await requestsOf(ctx, rows)).map((request) => {
+      const detail = [request.submittedBy?.name, request.note].filter(Boolean).join(": ");
+      return { id: request.id, title: request.title || request.collection, ...detail ? { detail } : {}, at: request.createdAt, to: "/modules/editorial/reviews" };
+    })
+  };
+}
+async function pendingRow(ctx, id2) {
+  const key = normalizeUuid2(id2);
+  const [row] = key ? await ctx.db.select().from(editorialReviewRequests).where(eq3(editorialReviewRequests.id, key)) : [];
+  if (!row) throw notFound3({ key: "editorial.errors.reviewNotFound" }, "Review request not found");
+  if (row.status !== "pending") throw conflict({ key: "editorial.errors.reviewDecided" }, "This review request was already decided");
+  return row;
+}
+async function assertMayDecide(ctx, row) {
+  assertCan2(ctx.actor, actionOn(row.collection, "publish"));
+  await assertMayChangeEntry2(ctx, row.collection, row.entryId, "publish");
+}
+async function approveReview(ctx, id2, input = {}) {
+  assertPerson(ctx);
+  const { comment } = parseInput2(ApproveReviewInput, input);
+  const row = await pendingRow(ctx, id2);
+  await assertMayDecide(ctx, row);
+  let updated;
+  await publishMany(ctx, [{ key: row.id, collection: row.collection, id: row.entryId, action: "publish", versionId: row.versionId }], {
+    note: "Approved review",
+    around: async (tx, publish) => {
+      const [changed] = await tx.update(editorialReviewRequests).set({ status: "approved", comment: comment || null, reviewedBy: teamMemberIdOf2(ctx), decidedAt: /* @__PURE__ */ new Date() }).where(and3(eq3(editorialReviewRequests.id, row.id), eq3(editorialReviewRequests.status, "pending"))).returning();
+      if (!changed) throw conflict({ key: "editorial.errors.reviewDecided" }, "This review request was already decided");
+      await publish();
+      if (comment) await addReviewMessage(tx, ctx, row.collection, row.entryId, comment);
+      await recordAudit2(tx, ctx, { action: "editorial.reviews.approve", targetType: row.collection, targetId: row.entryId, summary: "Approved and published a review request", meta: { reviewId: row.id, versionId: row.versionId, ...comment ? { comment } : {} } });
+      updated = changed;
+    }
+  });
+  return (await requestsOf(ctx, [updated]))[0];
+}
+async function sendBackReview(ctx, id2, input) {
+  assertPerson(ctx);
+  const { comment } = parseInput2(SendBackReviewInput, input);
+  const row = await pendingRow(ctx, id2);
+  await assertMayDecide(ctx, row);
+  const updated = await inTransaction2(ctx, async ({ db: tx }) => {
+    const [changed] = await tx.update(editorialReviewRequests).set({ status: "sent-back", comment, reviewedBy: teamMemberIdOf2(ctx), decidedAt: /* @__PURE__ */ new Date() }).where(and3(eq3(editorialReviewRequests.id, row.id), eq3(editorialReviewRequests.status, "pending"))).returning();
+    if (!changed) throw conflict({ key: "editorial.errors.reviewDecided" }, "This review request was already decided");
+    await addReviewMessage(tx, ctx, row.collection, row.entryId, comment);
+    await recordAudit2(tx, ctx, { action: "editorial.reviews.send-back", targetType: row.collection, targetId: row.entryId, summary: "Sent a review request back", meta: { reviewId: row.id, comment } });
+    return changed;
+  });
+  return (await requestsOf(ctx, [updated]))[0];
+}
+async function withdrawReview(ctx, id2) {
+  assertPerson(ctx);
+  const row = await pendingRow(ctx, id2);
+  if (!(row.submittedBy && row.submittedBy === teamMemberIdOf2(ctx))) await assertMayDecide(ctx, row);
+  const updated = await inTransaction2(ctx, async ({ db: tx }) => {
+    const [changed] = await tx.update(editorialReviewRequests).set({ status: "withdrawn", decidedAt: /* @__PURE__ */ new Date() }).where(and3(eq3(editorialReviewRequests.id, row.id), eq3(editorialReviewRequests.status, "pending"))).returning();
+    if (!changed) throw conflict({ key: "editorial.errors.reviewDecided" }, "This review request was already decided");
+    await recordAudit2(tx, ctx, { action: "editorial.reviews.withdraw", targetType: row.collection, targetId: row.entryId, summary: "Withdrew a review request", meta: { reviewId: row.id } });
+    return changed;
+  });
+  return (await requestsOf(ctx, [updated]))[0];
+}
+async function withdrawForDeleted(ctx, collection, entryId) {
+  await ctx.db.update(editorialReviewRequests).set({ status: "withdrawn", decidedAt: /* @__PURE__ */ new Date() }).where(and3(eq3(editorialReviewRequests.collection, collection), eq3(editorialReviewRequests.entryId, entryId), eq3(editorialReviewRequests.status, "pending")));
+}
+
+// server/schedules.ts
+import { and as and6, asc as asc3, desc as desc3, eq as eq6, inArray as inArray5, or as or2, sql as sql4 } from "drizzle-orm";
+import {
+  assertCan as assertCan4,
+  assertMayChangeEntry as assertMayChangeEntry3,
+  can as can3,
+  conflict as conflict3,
+  inTransaction as inTransaction4,
+  isShadeError as isShadeError4,
+  lockLatestVersion as lockLatestVersion3,
+  normalizeUuid as normalizeUuid4,
+  notFound as notFound5,
+  parseInput as parseInput4,
+  readSiteSettings,
+  recordAudit as recordAudit4,
+  startMemberRun,
+  teamMemberIdOf as teamMemberIdOf4,
+  validation as validation5,
+  zonedInstant
+} from "@shadestack/module-sdk/server";
+
+// server/releases.ts
+import { and as and5, asc as asc2, count as count3, desc as desc2, eq as eq5, inArray as inArray4 } from "drizzle-orm";
+import {
+  assertCan as assertCan3,
+  conflict as conflict2,
+  inTransaction as inTransaction3,
+  isShadeError as isShadeError3,
+  lockKey,
+  lockLatestVersion as lockLatestVersion2,
+  normalizeUuid as normalizeUuid3,
+  notFound as notFound4,
+  parseInput as parseInput3,
+  publishMany as publishMany2,
+  recordAudit as recordAudit3,
+  teamMemberIdOf as teamMemberIdOf3,
+  validation as validation4
+} from "@shadestack/module-sdk/server";
+
+// server/schedule-jobs.ts
+import { and as and4, eq as eq4, lt, or } from "drizzle-orm";
+import { actAsTeamMember, cancelModuleJob, endMemberRun, enqueueJob, isShadeError as isShadeError2, publishEntry, QueueHandBack, unpublishEntry } from "@shadestack/module-sdk/server";
+var PUBLISH_JOB = "publish";
+var NOTE = "Scheduled";
+var RUNNING_GIVES_UP_MS = 10 * 6e4;
+var jobKeyOf = (row) => row.targetType === "release" ? `release:${row.targetId}` : `entry:${row.collection}:${row.targetId}:${row.action}`;
+async function enqueueScheduleJob(ctx, row) {
+  await enqueueJob(ctx, PUBLISH_JOB, { schedule: row.id }, { key: jobKeyOf(row), runAt: row.runAt });
+}
+async function cancelScheduleJob(ctx, row) {
+  await cancelModuleJob(ctx, PUBLISH_JOB, jobKeyOf(row));
+}
+async function endScheduleRun(ctx, row) {
+  if (row.memberRun) await endMemberRun(ctx, row.memberRun);
+}
+async function runSchedule(ctx, id2, now = /* @__PURE__ */ new Date()) {
+  const givenUp = new Date(now.getTime() - RUNNING_GIVES_UP_MS);
+  const claimable = or(eq4(editorialSchedules.status, "pending"), and4(eq4(editorialSchedules.status, "running"), lt(editorialSchedules.claimedAt, givenUp)));
+  const [row] = await ctx.db.update(editorialSchedules).set({ status: "running", claimedAt: now }).where(and4(eq4(editorialSchedules.id, id2), claimable)).returning();
+  if (!row) {
+    const [current] = await ctx.db.select({ status: editorialSchedules.status }).from(editorialSchedules).where(eq4(editorialSchedules.id, id2));
+    return current?.status === "running" ? "busy" : "skipped";
+  }
+  let status = "done";
+  let error = null;
+  const as = row.memberRun ? await actAsTeamMember(ctx, row.memberRun).catch(() => null) : null;
+  if (!as) {
+    status = "failed";
+    error = "The team member who scheduled this is no longer active";
+  } else {
+    try {
+      if (row.targetType === "release") await publishRelease(as, row.targetId, { note: NOTE });
+      else if (row.action === "publish") await publishEntry(as, row.collection, row.targetId, { note: NOTE, ...row.versionId ? { versionId: row.versionId } : {} });
+      else await unpublishEntry(as, row.collection, row.targetId);
+    } catch (cause) {
+      const missing = isShadeError2(cause) && cause.code === "NOT_FOUND";
+      status = missing ? "canceled" : "failed";
+      error = missing ? row.targetType === "release" ? "The release no longer exists" : "The entry no longer exists" : reasonOf(cause);
+    }
+  }
+  await ctx.db.update(editorialSchedules).set({ status, error, ranAt: /* @__PURE__ */ new Date() }).where(and4(eq4(editorialSchedules.id, row.id), eq4(editorialSchedules.status, "running"), eq4(editorialSchedules.claimedAt, row.claimedAt)));
+  await endScheduleRun(ctx, row);
+  return "ran";
+}
+async function runPublishJob(ctx, data) {
+  if (await runSchedule(ctx, data.schedule) === "busy") throw new QueueHandBack(RUNNING_GIVES_UP_MS, "Another try is running this schedule");
+}
+
+// server/releases.ts
+var READ = "editorial.releases.read";
+var MANAGE = "editorial.releases.manage";
+var stateOf2 = (ctx, collection, id2) => entryState(ctx, collection, id2, "editorial.errors.liveNoRelease", "Entries of this collection are live when saved: they cannot be in a release");
+async function schedulesOf(ctx, ids) {
+  if (!ids.length) return /* @__PURE__ */ new Map();
+  const s = editorialSchedules;
+  const rows = await ctx.db.select({ id: s.id, targetId: s.targetId, runAt: s.runAt }).from(s).where(and5(eq5(s.targetType, "release"), eq5(s.status, "pending"), inArray4(s.targetId, [...ids])));
+  return new Map(rows.map((row) => [row.targetId, { id: row.id, runAt: row.runAt }]));
+}
+async function releasesOf(ctx, rows) {
+  const ids = rows.map((row) => row.id);
+  const counts = ids.length ? await ctx.db.select({ releaseId: editorialReleaseEntries.releaseId, n: count3() }).from(editorialReleaseEntries).where(inArray4(editorialReleaseEntries.releaseId, ids)).groupBy(editorialReleaseEntries.releaseId) : [];
+  const countOf = new Map(counts.map((row) => [row.releaseId, Number(row.n)]));
+  const pending = await schedulesOf(ctx, ids);
+  const names = await namesOf(ctx, rows.flatMap((row) => [row.createdBy, row.publishedBy]));
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    status: row.status,
+    itemCount: countOf.get(row.id) ?? 0,
+    scheduledAt: pending.get(row.id)?.runAt.toISOString() ?? null,
+    scheduleId: pending.get(row.id)?.id ?? null,
+    error: row.error,
+    createdBy: personOf(names, row.createdBy),
+    createdAt: row.createdAt.toISOString(),
+    publishedBy: personOf(names, row.publishedBy),
+    publishedAt: row.publishedAt?.toISOString() ?? null
+  }));
+}
+async function rowOf(ctx, id2) {
+  const key = normalizeUuid3(id2);
+  const [row] = key ? await ctx.db.select().from(editorialReleases).where(eq5(editorialReleases.id, key)) : [];
+  if (!row) throw notFound4({ key: "editorial.errors.releaseNotFound" }, "Release not found");
+  return row;
+}
+function assertOpen(row) {
+  if (row.status !== "open") throw conflict2({ key: "editorial.errors.releasePublished" }, "This release is already published");
+}
+async function lockOpen(tx, id2) {
+  const [locked] = await tx.select().from(editorialReleases).where(eq5(editorialReleases.id, id2)).for("update");
+  if (!locked) throw notFound4({ key: "editorial.errors.releaseNotFound" }, "Release not found");
+  assertOpen(locked);
+  return locked;
+}
+async function openReleaseOf(db, collection, id2) {
+  const [row] = await db.select({ name: editorialReleases.name }).from(editorialReleaseEntries).innerJoin(editorialReleases, eq5(editorialReleases.id, editorialReleaseEntries.releaseId)).where(and5(eq5(editorialReleaseEntries.collection, collection), eq5(editorialReleaseEntries.entryId, id2), eq5(editorialReleases.status, "open")));
+  return row;
+}
+async function listReleases(ctx, query = {}) {
+  assertCan3(ctx.actor, READ);
+  const { status } = parseInput3(ReleaseListQuery, query);
+  const open = status === "published" ? [] : await ctx.db.select().from(editorialReleases).where(eq5(editorialReleases.status, "open")).orderBy(desc2(editorialReleases.createdAt));
+  const published = status === "open" ? [] : await ctx.db.select().from(editorialReleases).where(eq5(editorialReleases.status, "published")).orderBy(desc2(editorialReleases.publishedAt)).limit(20);
+  return releasesOf(ctx, [...open, ...published]);
+}
+var MISSING = { title: "", status: "draft", latestVersionId: null, publishedVersionId: null, hasUnpublishedChanges: false };
+async function getRelease(ctx, id2) {
+  assertCan3(ctx.actor, READ);
+  const row = await rowOf(ctx, id2);
+  const [release] = await releasesOf(ctx, [row]);
+  const rows = await ctx.db.select().from(editorialReleaseEntries).where(eq5(editorialReleaseEntries.releaseId, row.id)).orderBy(asc2(editorialReleaseEntries.addedAt));
+  const names = await namesOf(ctx, rows.map((item) => item.addedBy));
+  return {
+    ...release,
+    items: await Promise.all(rows.map(async (item) => {
+      const state = await stateOf2(ctx, item.collection, item.entryId).catch((error) => {
+        if (isShadeError3(error) && error.code === "NOT_FOUND") return null;
+        if (isShadeError3(error) && error.code === "FORBIDDEN") return MISSING;
+        throw error;
+      });
+      return {
+        id: item.id,
+        collection: item.collection,
+        entryId: item.entryId,
+        title: state?.title ?? "",
+        action: item.action,
+        status: state ? state.status : "missing",
+        hasUnpublishedChanges: state?.hasUnpublishedChanges ?? false,
+        versionId: item.versionId,
+        hasNewerEdits: !!item.versionId && !!state && state !== MISSING && state.latestVersionId !== item.versionId,
+        addedBy: personOf(names, item.addedBy),
+        addedAt: item.addedAt.toISOString()
+      };
+    }))
+  };
+}
+async function createRelease(ctx, input) {
+  assertCan3(ctx.actor, MANAGE);
+  const { name, description } = parseInput3(CreateReleaseInput, input);
+  const row = await inTransaction3(ctx, async ({ db: tx }) => {
+    const [created] = await tx.insert(editorialReleases).values({ name, description, createdBy: teamMemberIdOf3(ctx) }).returning();
+    await recordAudit3(tx, ctx, { action: "editorial.releases.create", targetType: "release", targetId: created.id, summary: `Created the release "${name}"` });
+    return created;
+  });
+  return (await releasesOf(ctx, [row]))[0];
+}
+async function updateRelease(ctx, id2, input) {
+  assertCan3(ctx.actor, MANAGE);
+  const { name, description } = parseInput3(UpdateReleaseInput, input);
+  const release = await rowOf(ctx, id2);
+  assertOpen(release);
+  const row = await inTransaction3(ctx, async ({ db: tx }) => {
+    const [updated] = await tx.update(editorialReleases).set({ name, description }).where(and5(eq5(editorialReleases.id, release.id), eq5(editorialReleases.status, "open"))).returning();
+    if (!updated) throw conflict2({ key: "editorial.errors.releasePublished" }, "This release is already published");
+    await recordAudit3(tx, ctx, { action: "editorial.releases.update", targetType: "release", targetId: release.id, summary: `Changed the release "${name}"` });
+    return updated;
+  });
+  return (await releasesOf(ctx, [row]))[0];
+}
+async function deleteRelease(ctx, id2) {
+  assertCan3(ctx.actor, MANAGE);
+  const row = await rowOf(ctx, id2);
+  assertOpen(row);
+  const ended = await inTransaction3(ctx, async (txCtx) => {
+    const tx = txCtx.db;
+    await lockOpen(tx, row.id);
+    const canceled = await tx.update(editorialSchedules).set({ status: "canceled", error: "The release was deleted", ranAt: /* @__PURE__ */ new Date() }).where(and5(eq5(editorialSchedules.targetType, "release"), eq5(editorialSchedules.targetId, row.id), eq5(editorialSchedules.status, "pending"))).returning();
+    for (const schedule of canceled) await cancelScheduleJob(txCtx, schedule);
+    await tx.delete(editorialReleases).where(eq5(editorialReleases.id, row.id));
+    await recordAudit3(tx, ctx, { action: "editorial.releases.delete", targetType: "release", targetId: row.id, summary: `Deleted the release "${row.name}"` });
+    return canceled;
+  });
+  for (const schedule of ended) await endScheduleRun(ctx, schedule);
+}
+async function releaseOfItem(ctx, query) {
+  assertCan3(ctx.actor, READ);
+  const { collection, id: id2 } = parseInput3(EntryTarget, query);
+  const [row] = await ctx.db.select({ itemId: editorialReleaseEntries.id, action: editorialReleaseEntries.action, releaseId: editorialReleases.id, name: editorialReleases.name }).from(editorialReleaseEntries).innerJoin(editorialReleases, eq5(editorialReleases.id, editorialReleaseEntries.releaseId)).where(and5(eq5(editorialReleaseEntries.collection, collection), eq5(editorialReleaseEntries.entryId, id2), eq5(editorialReleases.status, "open")));
+  if (!row) return null;
+  const schedule = (await schedulesOf(ctx, [row.releaseId])).get(row.releaseId);
+  return { release: { id: row.releaseId, name: row.name, scheduledAt: schedule?.runAt.toISOString() ?? null }, item: { id: row.itemId, action: row.action } };
+}
+async function addToRelease(ctx, releaseId, input) {
+  assertCan3(ctx.actor, MANAGE);
+  const { collection, id: id2, action } = parseInput3(AddToReleaseInput, input);
+  assertCan3(ctx.actor, actionOn(collection, "read"));
+  const release = await rowOf(ctx, releaseId);
+  assertOpen(release);
+  const state = await stateOf2(ctx, collection, id2);
+  const existing = await releaseOfItem(ctx, { collection, id: id2 });
+  if (existing) throw conflict2({ key: "editorial.errors.alreadyInRelease", params: { release: existing.release.name } }, `Already in the release "${existing.release.name}"`);
+  if (action === "publish" && !state.latestVersionId) throw validation4({ key: "editorial.errors.nothingToPublish" }, "Nothing to publish yet: save first");
+  const versionId = action === "publish" ? state.latestVersionId : null;
+  await inTransaction3(ctx, async (txCtx) => {
+    const tx = txCtx.db;
+    await lockOpen(tx, release.id);
+    await lockKey(txCtx, `release-item:${collection}:${id2}`);
+    const taken = await openReleaseOf(tx, collection, id2);
+    if (taken) throw conflict2({ key: "editorial.errors.alreadyInRelease", params: { release: taken.name } }, `Already in the release "${taken.name}"`);
+    if (versionId && await lockLatestVersion2(tx, collection, id2) !== versionId) throw conflict2({ key: "editorial.errors.savedAgain" }, "This was saved again just now: try again");
+    await tx.insert(editorialReleaseEntries).values({ releaseId: release.id, collection, entryId: id2, action, versionId, addedBy: teamMemberIdOf3(ctx) });
+    await recordAudit3(tx, ctx, { action: "editorial.releases.add", targetType: collection, targetId: id2, summary: `Added "${state.title}" to the release "${release.name}" (${action})`, meta: { releaseId: release.id, action } });
+  });
+  return getRelease(ctx, release.id);
+}
+async function removeFromRelease(ctx, releaseId, itemId) {
+  assertCan3(ctx.actor, MANAGE);
+  const release = await rowOf(ctx, releaseId);
+  assertOpen(release);
+  await inTransaction3(ctx, async ({ db: tx }) => {
+    await lockOpen(tx, release.id);
+    const key = normalizeUuid3(itemId);
+    const [removed] = key ? await tx.delete(editorialReleaseEntries).where(and5(eq5(editorialReleaseEntries.id, key), eq5(editorialReleaseEntries.releaseId, release.id))).returning() : [];
+    if (!removed) throw notFound4({ key: "editorial.errors.notInRelease" }, "This entry is not in the release");
+    await recordAudit3(tx, ctx, { action: "editorial.releases.remove", targetType: removed.collection, targetId: removed.entryId, summary: `Removed an item from the release "${release.name}"`, meta: { releaseId: release.id } });
+  });
+  return getRelease(ctx, release.id);
+}
+async function publishRelease(ctx, id2, input = {}) {
+  assertCan3(ctx.actor, MANAGE);
+  const { note } = parseInput3(PublishReleaseInput, input);
+  const release = await rowOf(ctx, id2);
+  assertOpen(release);
+  let failures = [];
+  let finished = [];
+  const itemNote = `Release "${release.name}"${note ? `: ${note}` : ""}`;
+  const itemsOf = (db) => db.select().from(editorialReleaseEntries).where(eq5(editorialReleaseEntries.releaseId, release.id)).orderBy(asc2(editorialReleaseEntries.addedAt));
+  const fingerprint2 = (rows) => JSON.stringify(rows.map((item) => [item.id, item.action, item.versionId]).sort());
+  const before = await itemsOf(ctx.db);
+  const list = before.map((item) => ({ key: item.id, collection: item.collection, id: item.entryId, action: item.action, versionId: item.versionId }));
+  try {
+    await publishMany2(ctx, list, {
+      note: itemNote,
+      around: async (tx, publish) => {
+        await lockOpen(tx, release.id);
+        const now = await itemsOf(tx);
+        if (!now.length) throw validation4({ key: "editorial.errors.releaseEmpty" }, "Add an entry to the release first");
+        if (fingerprint2(now) !== fingerprint2(before)) throw conflict2({ key: "editorial.errors.releaseChanged" }, "The release changed while its items were being checked: publish it again");
+        try {
+          await publish();
+        } catch (error) {
+          if (isShadeError3(error) && error.issues) failures = error.issues.map((issue) => issue.message);
+          throw error;
+        }
+        await tx.update(editorialReleases).set({ status: "published", error: null, publishedBy: teamMemberIdOf3(ctx), publishedAt: /* @__PURE__ */ new Date() }).where(eq5(editorialReleases.id, release.id));
+        finished = await tx.update(editorialSchedules).set({ status: "done", ranAt: /* @__PURE__ */ new Date() }).where(and5(eq5(editorialSchedules.targetType, "release"), eq5(editorialSchedules.targetId, release.id), inArray4(editorialSchedules.status, ["pending", "running"]))).returning();
+        await recordAudit3(tx, ctx, { action: "editorial.releases.publish", targetType: "release", targetId: release.id, summary: `Published the release "${release.name}" (${now.length} item(s))${note ? `: ${note}` : ""}`, meta: { items: now.length, ...note ? { note } : {} } });
+      }
+    });
+  } catch (error) {
+    if (failures.length) await ctx.db.update(editorialReleases).set({ error: failures.join("\n").slice(0, 2e3) }).where(and5(eq5(editorialReleases.id, release.id), eq5(editorialReleases.status, "open")));
+    throw error;
+  }
+  for (const schedule of finished) await endScheduleRun(ctx, schedule);
+  return getRelease(ctx, release.id);
+}
+
+// server/schedules.ts
+var YEAR_MS = 366 * 24 * 60 * 6e4;
+var actionFor = (target, verb) => {
+  if (target.type === "release") return verb === "read" ? "editorial.releases.read" : "editorial.releases.manage";
+  return actionOn(target.collection, verb);
+};
+var targetOf = (row) => row.targetType === "release" ? { type: "release", id: row.targetId } : { type: "entry", collection: row.collection, id: row.targetId };
+var where = (target) => and6(
+  eq6(editorialSchedules.targetType, target.type),
+  eq6(editorialSchedules.collection, target.type === "entry" ? target.collection : ""),
+  eq6(editorialSchedules.targetId, target.id)
+);
+async function checkTarget(ctx, target, action) {
+  if (target.type === "release") {
+    assertCan4(ctx.actor, "editorial.releases.manage");
+    if (action !== "publish") throw validation5({ key: "editorial.errors.releaseOnlyPublish" }, "A release can only be scheduled to publish");
+    const release = await getRelease(ctx, target.id);
+    if (release.status !== "open") throw conflict3({ key: "editorial.errors.releasePublished" }, "This release is already published");
+    return null;
+  }
+  const state = await entryState(ctx, target.collection, target.id, "editorial.errors.liveNoSchedule", "Entries of this collection are live when saved: there is nothing to schedule");
+  assertCan4(ctx.actor, actionFor(target, "publish"));
+  await assertMayChangeEntry3(ctx, target.collection, target.id, "publish");
+  if (action !== "publish") return null;
+  if (!state.latestVersionId) throw validation5({ key: "editorial.errors.nothingToPublish" }, "Nothing to publish yet: save first");
+  return state.latestVersionId;
+}
+function scheduleOf(row, timeZone, names, latest) {
+  return {
+    id: row.id,
+    target: targetOf(row),
+    action: row.action,
+    runAt: row.runAt.toISOString(),
+    timeZone,
+    status: row.status,
+    createdBy: personOf(names, row.createdBy),
+    createdAt: row.createdAt.toISOString(),
+    ranAt: row.ranAt?.toISOString() ?? null,
+    error: row.error,
+    versionId: row.versionId,
+    hasNewerEdits: !!row.versionId && latest !== void 0 && latest !== row.versionId
+  };
+}
+async function createSchedule(ctx, input) {
+  const { target, action, date, time } = parseInput4(CreateScheduleInput, input);
+  const versionId = await checkTarget(ctx, target, action);
+  const { timeZone } = await readSiteSettings(ctx.db);
+  const runAt = zonedInstant(date, time, timeZone);
+  const now = Date.now();
+  if (runAt.getTime() <= now) throw validation5({ key: "editorial.errors.timeInFuture" }, "Choose a time in the future", [{ path: "time", message: "This time has passed", key: "editorial.errors.timePassed" }]);
+  if (runAt.getTime() > now + YEAR_MS) throw validation5({ key: "editorial.errors.timeWithinYear" }, "Choose a time within a year", [{ path: "date", message: "At most a year ahead", key: "editorial.errors.atMostAYear" }]);
+  const { row, replaced } = await inTransaction4(ctx, async (txCtx) => {
+    const tx = txCtx.db;
+    if (versionId && target.type === "entry" && await lockLatestVersion3(tx, target.collection, target.id) !== versionId) throw conflict3({ key: "editorial.errors.savedAgain" }, "This was saved again just now: try again");
+    if (target.type === "release") await lockOpen(tx, target.id);
+    const old = await tx.update(editorialSchedules).set({ status: "canceled", error: "Replaced by a new schedule", ranAt: /* @__PURE__ */ new Date() }).where(and6(where(target), eq6(editorialSchedules.action, action), eq6(editorialSchedules.status, "pending"))).returning();
+    const memberRun = await startMemberRun(txCtx);
+    const [created] = await tx.insert(editorialSchedules).values({
+      targetType: target.type,
+      collection: target.type === "entry" ? target.collection : "",
+      targetId: target.id,
+      action,
+      versionId,
+      runAt,
+      memberRun,
+      createdBy: teamMemberIdOf4(ctx)
+    }).returning();
+    await enqueueScheduleJob(txCtx, created);
+    await recordAudit4(tx, ctx, {
+      action: "editorial.schedules.create",
+      targetType: target.type === "entry" ? target.collection : "release",
+      targetId: target.id,
+      summary: `Scheduled to ${action} on ${date} at ${time} (${timeZone})`,
+      meta: { scheduleId: created.id, action, runAt: runAt.toISOString() }
+    });
+    return { row: created, replaced: old };
+  });
+  for (const old of replaced) await endScheduleRun(ctx, old);
+  return scheduleOf(row, timeZone, await namesOf(ctx, [row.createdBy]));
+}
+async function listSchedules(ctx, query) {
+  const parsed = parseInput4(ScheduleQuery, query);
+  const target = parsed.type === "entry" ? { type: "entry", collection: parsed.collection ?? "", id: parsed.id } : { type: "release", id: parsed.id };
+  assertCan4(ctx.actor, actionFor(target, "read"));
+  const t = editorialSchedules;
+  const recent = ctx.db.select({ id: t.id }).from(t).where(and6(where(target), sql4`${t.status} <> 'pending'`)).orderBy(desc3(t.ranAt)).limit(10);
+  const found = await ctx.db.select().from(t).where(and6(where(target), or2(eq6(t.status, "pending"), inArray5(t.id, recent))));
+  const pending = found.filter((row) => row.status === "pending").sort((a, b) => a.runAt.getTime() - b.runAt.getTime());
+  const past = found.filter((row) => row.status !== "pending").sort((a, b) => (b.ranAt?.getTime() ?? 0) - (a.ranAt?.getTime() ?? 0));
+  const { timeZone } = await readSiteSettings(ctx.db);
+  const rows = [...pending, ...past];
+  const names = await namesOf(ctx, rows.map((row) => row.createdBy));
+  const latest = target.type === "entry" ? await entryState(ctx, target.collection, target.id, "editorial.errors.liveNoSchedule", "Entries of this collection are live when saved").then((state) => state.latestVersionId, () => null) : void 0;
+  return rows.map((row) => scheduleOf(row, timeZone, names, row.status === "pending" ? latest : void 0));
+}
+async function cancelSchedule(ctx, id2) {
+  assertPerson(ctx);
+  const key = normalizeUuid4(id2);
+  const [row] = key ? await ctx.db.select().from(editorialSchedules).where(eq6(editorialSchedules.id, key)) : [];
+  if (!row) throw notFound5({ key: "editorial.errors.scheduleNotFound" }, "Schedule not found");
+  const target = targetOf(row);
+  assertCan4(ctx.actor, actionFor(target, "publish"));
+  if (target.type === "entry") {
+    await assertMayChangeEntry3(ctx, target.collection, target.id, "publish").catch((error) => {
+      if (!isShadeError4(error) || error.code !== "NOT_FOUND") throw error;
+    });
+  }
+  if (row.status !== "pending") throw conflict3({ key: "editorial.errors.scheduleDone" }, "This schedule already ran or was canceled");
+  const updated = await inTransaction4(ctx, async (txCtx) => {
+    const [changed] = await txCtx.db.update(editorialSchedules).set({ status: "canceled", error: "Canceled", ranAt: /* @__PURE__ */ new Date() }).where(and6(eq6(editorialSchedules.id, row.id), eq6(editorialSchedules.status, "pending"))).returning();
+    if (!changed) throw conflict3({ key: "editorial.errors.scheduleDone" }, "This schedule already ran or was canceled");
+    await cancelScheduleJob(txCtx, changed);
+    await recordAudit4(txCtx.db, ctx, { action: "editorial.schedules.cancel", targetType: target.type === "entry" ? target.collection : "release", targetId: target.id, summary: `Canceled the scheduled ${row.action}`, meta: { scheduleId: row.id } });
+    return changed;
+  });
+  await endScheduleRun(ctx, updated);
+  const { timeZone } = await readSiteSettings(ctx.db);
+  return scheduleOf(updated, timeZone, await namesOf(ctx, [updated.createdBy]));
+}
+async function listUpcoming(ctx) {
+  assertPerson(ctx);
+  const rows = await ctx.db.select().from(editorialSchedules).where(eq6(editorialSchedules.status, "pending")).orderBy(asc3(editorialSchedules.runAt)).limit(200);
+  const readable = rows.filter((row) => can3(ctx.actor, actionFor(targetOf(row), "read"))).slice(0, 10);
+  const releaseIds = readable.filter((row) => row.targetType === "release").map((row) => row.targetId);
+  const releaseNames = new Map(releaseIds.length ? (await ctx.db.select({ id: editorialReleases.id, name: editorialReleases.name }).from(editorialReleases).where(inArray5(editorialReleases.id, releaseIds))).map((row) => [row.id, row.name]) : []);
+  return Promise.all(readable.map(async (row) => ({
+    id: row.id,
+    target: targetOf(row),
+    action: row.action,
+    runAt: row.runAt.toISOString(),
+    title: row.targetType === "release" ? releaseNames.get(row.targetId) ?? "" : await entryState(ctx, row.collection, row.targetId, "editorial.errors.liveNoSchedule", "Entries of this collection are live when saved").then((state) => state.title, () => "")
+  })));
+}
+
+// server/translations.ts
+import { and as and7, eq as eq7, inArray as inArray6, notInArray } from "drizzle-orm";
+import {
+  assertCan as assertCan5,
+  assertMayChangeEntry as assertMayChangeEntry4,
+  getEntry as getEntry3,
+  inTransaction as inTransaction5,
+  lockKey as lockKey2,
+  parseInput as parseInput5,
+  readSiteSettings as readSiteSettings2,
+  recordAudit as recordAudit5,
+  validation as validation6
+} from "@shadestack/module-sdk/server";
+import { getCollection as getCollection2 } from "@shadestack/module-sdk/shared";
+
+// server/texts.ts
+import { createHash } from "node:crypto";
+import { stableJson } from "@shadestack/module-sdk/server";
+import { isTranslatable } from "@shadestack/module-sdk/shared";
+var join = (base, name) => base ? `${base}.${name}` : name;
+function hasTranslatable(fields) {
+  return fields.some((field) => field.kind === "group" || field.kind === "repeater" ? hasTranslatable(field.fields) : isTranslatable(field));
+}
+function textsOf(fields, data, path = "") {
+  const texts = [];
+  for (const field of fields) {
+    const value = data[field.name];
+    if (field.kind === "group") {
+      texts.push(...textsOf(field.fields, value ?? {}, join(path, field.name)));
+    } else if (field.kind === "repeater") {
+      if (!hasTranslatable(field.fields)) continue;
+      for (const [index2, item] of (value ?? []).entries()) texts.push(...textsOf(field.fields, item, join(path, `${field.name}.${index2}`)));
+    } else if (isTranslatable(field)) {
+      texts.push({ key: join(path, field.name), path: join(path, field.name), value: value ?? null });
+    }
+  }
+  return texts;
+}
+var isEmpty = (value) => value === null || value === void 0 || value === "";
+var fingerprint = (value) => createHash("sha256").update(stableJson(value)).digest("base64url");
+
+// server/translations.ts
+var fieldsOf = (collection) => {
+  const config = getCollection2(collection);
+  return config && hasTranslatable(config.fields) ? config.fields : null;
+};
+var ofEntry = (table, collection, id2) => and7(eq7(table.collection, collection), eq7(table.entryId, id2));
+async function trackSave(ctx, collection, entry, locale) {
+  const fields = fieldsOf(collection);
+  if (!fields || !entry) return;
+  const id2 = entry.id.toLowerCase();
+  const site = await readSiteSettings2(ctx.db);
+  const language = !locale || locale === site.languages.default ? "" : locale;
+  const missing = new Set(entry.meta.missing ?? []);
+  const texts = textsOf(fields, entry.data).filter((text2) => !missing.has(text2.path) && !isEmpty(text2.value));
+  const now = new Map(texts.map((text2) => [text2.key, fingerprint(text2.value)]));
+  await inTransaction5(ctx, async (txCtx) => {
+    const tx = txCtx.db;
+    await lockKey2(txCtx, `translations:${collection}:${id2}`);
+    const known = await tx.select().from(editorialTextMarks).where(ofEntry(editorialTextMarks, collection, id2));
+    const before = new Map(known.filter((mark) => mark.locale === language).map((mark) => [mark.path, mark.hash]));
+    if (language === "") {
+      const changed = [...now].filter(([key, hash]) => before.has(key) && before.get(key) !== hash).map(([key]) => key);
+      const stale = known.filter((mark) => mark.locale !== "" && changed.includes(mark.path));
+      if (stale.length) await tx.insert(editorialOutdatedTranslations).values(stale.map((mark) => ({ collection, entryId: id2, locale: mark.locale, path: mark.path }))).onConflictDoNothing();
+      const kept = [...now.keys()];
+      await tx.delete(editorialOutdatedTranslations).where(and7(ofEntry(editorialOutdatedTranslations, collection, id2), kept.length ? notInArray(editorialOutdatedTranslations.path, kept) : void 0));
+      await tx.delete(editorialTextMarks).where(and7(ofEntry(editorialTextMarks, collection, id2), kept.length ? notInArray(editorialTextMarks.path, kept) : void 0));
+    } else {
+      const fresh = [...now].filter(([key, hash]) => before.get(key) !== hash).map(([key]) => key);
+      if (fresh.length) await tx.delete(editorialOutdatedTranslations).where(and7(ofEntry(editorialOutdatedTranslations, collection, id2), eq7(editorialOutdatedTranslations.locale, language), inArray6(editorialOutdatedTranslations.path, fresh)));
+    }
+    await tx.delete(editorialTextMarks).where(and7(ofEntry(editorialTextMarks, collection, id2), eq7(editorialTextMarks.locale, language)));
+    if (now.size) await tx.insert(editorialTextMarks).values([...now].map(([path, hash]) => ({ collection, entryId: id2, locale: language, path, hash })));
+  });
+}
+var otherLanguages = async (ctx) => (await readSiteSettings2(ctx.db)).languages.others.map((other) => other.code);
+async function outdatedOf(ctx, query) {
+  const { collection, id: id2 } = parseInput5(EntryTarget, query);
+  assertCan5(ctx.actor, actionOn(collection, "read"));
+  const entry = await getEntry3(ctx, collection, id2);
+  const fields = fieldsOf(collection);
+  if (!fields) return { languages: [] };
+  const rows = await ctx.db.select().from(editorialOutdatedTranslations).where(ofEntry(editorialOutdatedTranslations, collection, entry.id.toLowerCase()));
+  const texts = textsOf(fields, entry.data);
+  return {
+    languages: (await otherLanguages(ctx)).map((locale) => {
+      const keys = new Set(rows.filter((row) => row.locale === locale).map((row) => row.path));
+      return { locale, paths: texts.filter((text2) => keys.has(text2.key)).map((text2) => text2.path) };
+    }).filter((language) => language.paths.length)
+  };
+}
+async function markTranslationDone(ctx, collection, id2, input) {
+  assertPerson(ctx);
+  assertCan5(ctx.actor, actionOn(collection, "update"));
+  const { locale, path } = parseInput5(TranslationDoneInput, input);
+  const entry = await getEntry3(ctx, collection, id2);
+  await assertMayChangeEntry4(ctx, collection, entry.id, "update");
+  if (!(await otherLanguages(ctx)).includes(locale)) throw validation6({ key: "editorial.errors.invalidInput" }, "Invalid input", [{ path: "locale", message: "Choose one of the site\u2019s other languages", key: "editorial.errors.notOtherLanguage" }]);
+  const fields = fieldsOf(collection);
+  const text2 = fields ? textsOf(fields, entry.data).find((candidate) => candidate.path === path) : void 0;
+  if (!text2) throw validation6({ key: "editorial.errors.invalidInput" }, "Invalid input", [{ path: "path", message: "Not a translatable field of this entry", key: "editorial.errors.notTranslatable" }]);
+  const key = entry.id.toLowerCase();
+  await inTransaction5(ctx, async ({ db: tx }) => {
+    const done = await tx.delete(editorialOutdatedTranslations).where(and7(ofEntry(editorialOutdatedTranslations, collection, key), eq7(editorialOutdatedTranslations.locale, locale), eq7(editorialOutdatedTranslations.path, text2.key))).returning({ path: editorialOutdatedTranslations.path });
+    if (done.length) {
+      await recordAudit5(tx, ctx, { action: "editorial.translations.done", targetType: collection, targetId: key, summary: `Marked the ${locale} text of ${path} as done`, meta: { locale, done: path } });
+    }
+  });
+  return { outdated: (await outdatedOf(ctx, { collection, id: id2 })).languages.find((language) => language.locale === locale)?.paths ?? [] };
+}
+async function translationColumn(ctx, query) {
+  const { collection, ids, filter } = parseInput5(ColumnQuery, query);
+  assertCan5(ctx.actor, actionOn(collection, "read"));
+  const languages = await otherLanguages(ctx);
+  if (!languages.length || !fieldsOf(collection)) return filter ? { ids: [] } : { values: {} };
+  const inLanguages = and7(eq7(editorialOutdatedTranslations.collection, collection), inArray6(editorialOutdatedTranslations.locale, languages));
+  if (filter) {
+    const rows2 = await ctx.db.selectDistinct({ entryId: editorialOutdatedTranslations.entryId }).from(editorialOutdatedTranslations).where(inLanguages).limit(1e3);
+    return { ids: rows2.map((row) => row.entryId) };
+  }
+  const wanted = (ids ?? "").split(",").map((part) => part.trim().toLowerCase()).filter(Boolean).slice(0, 200);
+  if (!wanted.length) return { values: {} };
+  const rows = await ctx.db.selectDistinct({ entryId: editorialOutdatedTranslations.entryId, locale: editorialOutdatedTranslations.locale }).from(editorialOutdatedTranslations).where(and7(inLanguages, inArray6(editorialOutdatedTranslations.entryId, wanted)));
+  const values = {};
+  for (const id2 of wanted) {
+    const codes = languages.filter((code) => rows.some((row) => row.entryId === id2 && row.locale === code));
+    if (codes.length) values[id2] = { text: codes.map((code) => code.toUpperCase()).join(", "), color: "warning" };
+  }
+  return { values };
+}
+
+// server/mcp.ts
+var READ2 = "editorial.ai.read";
+var WRITE = "editorial.ai.write";
+var read = (spec) => defineMcpTool({ ...spec, action: READ2, readOnly: true });
+var write = (spec) => defineMcpTool({ ...spec, action: WRITE, readOnly: false });
+var Collection = z2.string().min(1).max(100).describe("The collection's slug");
+var EntryId = z2.string().min(1).max(100).describe("The entry's id");
+var Entry = { collection: Collection, id: EntryId };
+var editorialTools = [
+  read({
+    name: "editorial_list_schedules",
+    description: "The scheduled publishes and unpublishes of one entry: pending ones first (when, and whether it was edited since), then the last ten that ran, with their outcome.",
+    input: z2.object(Entry),
+    handler: async (ctx, { collection, id: id2 }) => {
+      assertCan6(ctx.actor, actionOn(collection, "read"));
+      return { schedules: await listSchedules(ctx, { type: "entry", collection, id: id2 }) };
+    }
+  }),
+  read({
+    name: "editorial_list_review_requests",
+    description: "Review requests: of one entry (collection and id, newest first), or without them the pending ones of every collection you may read (oldest first, at most 50). Approving is for a person.",
+    input: z2.object({ collection: Collection.optional(), id: EntryId.optional() }),
+    handler: async (ctx, { collection, id: id2 }) => {
+      if (collection && id2) {
+        assertCan6(ctx.actor, actionOn(collection, "read"));
+        return { requests: await listReviewRequests(ctx, { collection, id: id2 }) };
+      }
+      const r = editorialReviewRequests;
+      const waiting = await ctx.db.selectDistinct({ collection: r.collection }).from(r).where(eq8(r.status, "pending"));
+      const readable = waiting.map((row) => row.collection).filter((slug) => can4(ctx.actor, actionOn(slug, "read")));
+      const rows = readable.length ? await ctx.db.select().from(r).where(and8(eq8(r.status, "pending"), inArray7(r.collection, readable))).orderBy(asc4(r.createdAt)).limit(50) : [];
+      return { requests: rows.map((row) => ({ id: row.id, collection: row.collection, entryId: row.entryId, versionId: row.versionId, note: row.note, submittedAt: row.createdAt.toISOString() })) };
+    }
+  }),
+  read({
+    name: "editorial_list_releases",
+    description: "The open releases (entries that go live together), newest first: name, description, how many entries and when it is scheduled to go live, and the entries in collections you may read. Managing releases is for a person.",
+    input: z2.object({}),
+    handler: async (ctx) => {
+      const rows = await ctx.db.select().from(editorialReleases).where(eq8(editorialReleases.status, "open")).orderBy(desc4(editorialReleases.createdAt)).limit(50);
+      const ids = rows.map((row) => row.id);
+      const items = ids.length ? await ctx.db.select().from(editorialReleaseEntries).where(inArray7(editorialReleaseEntries.releaseId, ids)) : [];
+      const counts = ids.length ? await ctx.db.select({ releaseId: editorialReleaseEntries.releaseId, n: count4() }).from(editorialReleaseEntries).where(inArray7(editorialReleaseEntries.releaseId, ids)).groupBy(editorialReleaseEntries.releaseId) : [];
+      const s = editorialSchedules;
+      const schedules = ids.length ? await ctx.db.select({ targetId: s.targetId, runAt: s.runAt }).from(s).where(and8(eq8(s.targetType, "release"), eq8(s.status, "pending"), inArray7(s.targetId, ids))) : [];
+      return {
+        releases: rows.map((row) => ({
+          id: row.id,
+          name: row.name,
+          description: row.description,
+          itemCount: Number(counts.find((c) => c.releaseId === row.id)?.n ?? 0),
+          scheduledAt: schedules.find((schedule) => schedule.targetId === row.id)?.runAt.toISOString() ?? null,
+          entries: items.filter((item) => item.releaseId === row.id && can4(ctx.actor, actionOn(item.collection, "read"))).map((item) => ({ collection: item.collection, entryId: item.entryId, action: item.action }))
+        }))
+      };
+    }
+  }),
+  read({
+    name: "editorial_list_outdated_translations",
+    description: "The fields of one entry whose translation is out of date, per language: their text in the default language changed after the translation was saved. Marking a field done is for a person.",
+    input: z2.object(Entry),
+    handler: (ctx, { collection, id: id2 }) => outdatedOf(ctx, { collection, id: id2 })
+  }),
+  read({
+    name: "editorial_list_comment_threads",
+    description: "The comment threads on one entry, oldest first: on the whole entry or one field, open or resolved, each with its comments and who wrote them.",
+    input: z2.object(Entry),
+    handler: async (ctx, { collection, id: id2 }) => ({ threads: await listThreads(ctx, { collection, id: id2 }) })
+  }),
+  write({
+    name: "editorial_submit_for_review",
+    description: "Submits the latest saved version of an entry for review by someone who may publish it, with an optional note for the reviewer. Only for an entry you may update and whose latest version is not live yet.",
+    input: z2.object({ ...Entry, note: z2.string().max(500).optional().describe("A note for the reviewer") }),
+    handler: (ctx, input) => submitForReview(ctx, input)
+  }),
+  write({
+    name: "editorial_add_comment",
+    description: "Adds a comment to an entry: a reply in a thread (threadId, from editorial_list_comment_threads), or a new thread on the entry or one of its fields (fieldPath). At most 4000 characters; no mentions.",
+    input: z2.object({
+      ...Entry,
+      threadId: z2.uuid().optional().describe("The thread to reply in"),
+      fieldPath: z2.string().min(1).max(300).optional().describe("A field of the entry a new thread is about"),
+      body: z2.string().min(1).max(4e3)
+    }),
+    handler: async (ctx, { collection, id: id2, threadId, fieldPath, body }) => {
+      if (!threadId) return createThread(ctx, { collection, id: id2, body, ...fieldPath ? { fieldPath } : {} });
+      const thread = (await listThreads(ctx, { collection, id: id2 })).find((candidate) => candidate.id === threadId);
+      if (!thread) throw notFound6({ key: "editorial.errors.threadNotFound" }, "Thread not found");
+      return replyToThread(ctx, threadId, { body });
+    }
+  })
+];
+
+// server/previews.ts
+import { assertCan as assertCan7, conflict as conflict4, createSetPreview, isShadeError as isShadeError5, listSetPreviewShares, parseInput as parseInput6, revokePreviewShare } from "@shadestack/module-sdk/server";
+var releaseSets = async (ctx, subject) => {
+  const release = await getRelease(ctx, subject).catch((error) => {
+    if (isShadeError5(error) && error.code === "NOT_FOUND") return null;
+    throw error;
+  });
+  if (!release || release.status !== "open") return null;
+  return { name: release.name, items: release.items.map((item) => ({ collection: item.collection, id: item.entryId, action: item.action, versionId: item.versionId })) };
+};
+async function createReleasePreview(ctx, id2, input) {
+  const release = await getRelease(ctx, id2);
+  if (release.status !== "open") throw conflict4({ key: "editorial.errors.releasePublished" }, "This release is already published");
+  return createSetPreview(ctx, { ...parseInput6(ReleasePreviewInput, input), subject: release.id });
+}
+async function listReleasePreviewShares(ctx, id2) {
+  const release = await getRelease(ctx, id2);
+  return listSetPreviewShares(ctx, release.id);
+}
+async function revokeReleasePreviewShare(ctx, share) {
+  assertCan7(ctx.actor, "editorial.releases.manage");
+  await revokePreviewShare(ctx, share);
+}
+
+// server/routes.ts
+import "@shadestack/module-sdk/server";
+var q = (request, name) => {
+  const value = request.query[name];
+  return Array.isArray(value) ? value[0] : value;
+};
+var param = (request, name) => request.params[name] ?? "";
+var entryQuery = (request) => ({ collection: q(request, "collection") ?? "", id: q(request, "id") ?? "" });
+var routes = [
+  // ── Scheduled publishing ──
+  { method: "GET", path: "/schedules/upcoming", doc: { summary: "The next pending schedules of what you may read, for the dashboard" }, handler: (ctx) => listUpcoming(ctx) },
+  { method: "GET", path: "/schedules", doc: { summary: "The schedules of one entry or release: pending first, then the last ten that ran", query: ScheduleQuery }, handler: (ctx, request) => listSchedules(ctx, { type: q(request, "type"), collection: q(request, "collection"), id: q(request, "id") ?? "" }) },
+  { method: "POST", path: "/schedules", doc: { summary: "Schedules a publish or unpublish at a day and time in the site's time zone (a signed-in session only)", body: CreateScheduleInput }, handler: (ctx, request) => createSchedule(ctx, request.body) },
+  { method: "POST", path: "/schedules/:id/cancel", doc: { summary: "Cancels a pending schedule" }, handler: (ctx, request) => cancelSchedule(ctx, param(request, "id")) },
+  // ── Review requests ──
+  { method: "GET", path: "/reviews", doc: { summary: "The review requests waiting for you, oldest first" }, handler: (ctx) => getReviewQueue(ctx) },
+  { method: "GET", path: "/reviews/count", doc: { summary: "How many review requests wait for you" }, handler: async (ctx) => ({ count: await countReviewQueue(ctx) }) },
+  { method: "GET", path: "/reviews/inbox", doc: { summary: "The newest review requests waiting for you, as SHADE's Inbox lists them" }, handler: (ctx) => reviewInbox(ctx) },
+  { method: "GET", path: "/reviews/for", doc: { summary: "The review requests of one entry, newest first", query: EntryTarget }, handler: (ctx, request) => listReviewRequests(ctx, entryQuery(request)) },
+  { method: "POST", path: "/reviews", doc: { summary: "Submits the latest version of an entry for review", body: SubmitReviewInput }, handler: (ctx, request) => submitForReview(ctx, request.body) },
+  { method: "POST", path: "/reviews/:id/approve", doc: { summary: "Approves a review request: publishes the submitted version", body: ApproveReviewInput }, handler: (ctx, request) => approveReview(ctx, param(request, "id"), request.body ?? {}) },
+  { method: "POST", path: "/reviews/:id/send-back", doc: { summary: "Sends a review request back with a comment", body: SendBackReviewInput }, handler: (ctx, request) => sendBackReview(ctx, param(request, "id"), request.body) },
+  { method: "POST", path: "/reviews/:id/withdraw", doc: { summary: "Withdraws a pending review request" }, handler: (ctx, request) => withdrawReview(ctx, param(request, "id")) },
+  { method: "GET", path: "/badge", doc: { summary: "What waits for you: review requests, and open comment threads that mention you" }, handler: async (ctx) => ({ count: await countReviewQueue(ctx) + await countMentions(ctx) }) },
+  // ── Releases ──
+  { method: "GET", path: "/releases", doc: { summary: "Open releases, then the last 20 published", query: ReleaseListQuery }, handler: (ctx, request) => listReleases(ctx, { status: q(request, "status") }) },
+  { method: "POST", path: "/releases", doc: { summary: "Creates an open release", body: CreateReleaseInput }, handler: (ctx, request) => createRelease(ctx, request.body) },
+  { method: "GET", path: "/releases/for", doc: { summary: "The open release an entry is in, if any", query: EntryTarget }, handler: (ctx, request) => releaseOfItem(ctx, entryQuery(request)) },
+  { method: "GET", path: "/releases/:id", doc: { summary: "A release with its items" }, handler: (ctx, request) => getRelease(ctx, param(request, "id")) },
+  { method: "PUT", path: "/releases/:id", doc: { summary: "Renames an open release or changes its description", body: UpdateReleaseInput }, handler: (ctx, request) => updateRelease(ctx, param(request, "id"), request.body) },
+  { method: "DELETE", path: "/releases/:id", doc: { summary: "Deletes an open release; its entries stay as they are" }, handler: async (ctx, request) => {
+    await deleteRelease(ctx, param(request, "id"));
+    return { ok: true };
+  } },
+  { method: "POST", path: "/releases/:id/items", doc: { summary: "Adds an entry to an open release", body: AddToReleaseInput }, handler: (ctx, request) => addToRelease(ctx, param(request, "id"), request.body) },
+  { method: "DELETE", path: "/releases/:id/items/:item", doc: { summary: "Takes an item out of an open release" }, handler: (ctx, request) => removeFromRelease(ctx, param(request, "id"), param(request, "item")) },
+  { method: "POST", path: "/releases/:id/publish", doc: { summary: "Publishes every item of a release at once, all or nothing", body: PublishReleaseInput }, handler: (ctx, request) => publishRelease(ctx, param(request, "id"), request.body ?? {}) },
+  { method: "POST", path: "/releases/:id/preview", doc: { summary: "A preview link of an open release on a frontend with a preview route", body: ReleasePreviewInput }, handler: (ctx, request) => createReleasePreview(ctx, param(request, "id"), request.body ?? {}) },
+  { method: "GET", path: "/releases/:id/preview-shares", doc: { summary: "A release's share links that have not expired" }, handler: (ctx, request) => listReleasePreviewShares(ctx, param(request, "id")) },
+  { method: "DELETE", path: "/preview-shares/:id", doc: { summary: "Revokes a release's share link" }, handler: async (ctx, request) => {
+    await revokeReleasePreviewShare(ctx, param(request, "id"));
+    return { ok: true };
+  } },
+  // ── Translation state ──
+  { method: "GET", path: "/translations", doc: { summary: "An entry's out-of-date fields per language", query: EntryTarget }, handler: (ctx, request) => outdatedOf(ctx, entryQuery(request)) },
+  { method: "POST", path: "/translations/done", doc: { summary: "Marks one out-of-date translated field as done", body: EntryTarget.extend(TranslationDoneInput.shape) }, handler: (ctx, request) => {
+    const body = request.body ?? {};
+    return markTranslationDone(ctx, String(body.collection ?? ""), String(body.id ?? ""), { locale: body.locale, path: body.path });
+  } },
+  { method: "GET", path: "/translations/column", doc: { summary: "The entry list's column: languages out of date per entry, or the ids of entries with any", query: ColumnQuery }, handler: (ctx, request) => translationColumn(ctx, { collection: q(request, "collection") ?? "", ids: q(request, "ids"), filter: q(request, "filter") }) },
+  // ── Comment threads ──
+  { method: "GET", path: "/threads", doc: { summary: "An entry's comment threads, oldest first", query: EntryTarget }, handler: (ctx, request) => listThreads(ctx, entryQuery(request)) },
+  { method: "POST", path: "/threads", doc: { summary: "Starts a comment thread on an entry or one of its fields", body: CreateThreadInput }, handler: (ctx, request) => createThread(ctx, request.body) },
+  { method: "POST", path: "/threads/:id/comments", doc: { summary: "Replies in a thread", body: CommentInput }, handler: (ctx, request) => replyToThread(ctx, param(request, "id"), request.body) },
+  { method: "PUT", path: "/threads/:id/resolved", doc: { summary: "Resolves or reopens a thread", body: ResolveInput }, handler: (ctx, request) => resolveThread(ctx, param(request, "id"), request.body) },
+  { method: "PUT", path: "/comments/:id", doc: { summary: "Changes your own comment", body: CommentInput }, handler: (ctx, request) => editComment(ctx, param(request, "id"), request.body) },
+  { method: "DELETE", path: "/comments/:id", doc: { summary: "Deletes your own comment (an admin: any)" }, handler: async (ctx, request) => {
+    await deleteComment(ctx, param(request, "id"));
+    return { ok: true };
+  } },
+  { method: "GET", path: "/mentionable", doc: { summary: "The team members a comment can mention" }, handler: (ctx) => mentionable(ctx) }
+];
+
+// server/trash.ts
+import { and as and9, eq as eq9, lt as lt2 } from "drizzle-orm";
+async function noteTrashed(db, collection, entryId) {
+  await db.insert(editorialTrashedEntries).values({ collection, entryId: entryId.toLowerCase() }).onConflictDoNothing();
+}
+async function noteRestored(db, collection, entryId) {
+  await db.delete(editorialTrashedEntries).where(and9(eq9(editorialTrashedEntries.collection, collection), eq9(editorialTrashedEntries.entryId, entryId.toLowerCase())));
+}
+async function forgetTrashed(db, before) {
+  const gone = await db.delete(editorialTrashedEntries).where(lt2(editorialTrashedEntries.trashedAt, before)).returning();
+  for (const { collection, entryId } of gone) {
+    await db.delete(editorialOutdatedTranslations).where(and9(eq9(editorialOutdatedTranslations.collection, collection), eq9(editorialOutdatedTranslations.entryId, entryId)));
+    await db.delete(editorialTextMarks).where(and9(eq9(editorialTextMarks.collection, collection), eq9(editorialTextMarks.entryId, entryId)));
+    await db.delete(editorialThreads).where(and9(eq9(editorialThreads.collection, collection), eq9(editorialThreads.entryId, entryId)));
+  }
+  return gone.length;
+}
+
+// module.ts
+var module_default = defineModule({
+  name: "editorial",
+  version: "0.1.0",
+  shade: "^0.1.0-next.0",
+  description: "Scheduled publishing, review requests, releases, translation state and comment threads for entries.",
+  // What it may do (SHADE decision 0011): its admin routes; one keyed job per pending schedule; hearing entries saved
+  // and deleted (translation state, reviews withdrawn); its pages, widgets and the entry editor's slots.
+  capabilities: {
+    http: {},
+    queue: { queues: { [PUBLISH_JOB]: { retries: 5, backoffMs: 6e4, concurrency: 2, timeoutMs: 55e3 } }, data: { purpose: "editorial.privacy.jobs", personal: "none" } },
+    subscribe: {},
+    dashPlaces: {}
+  },
+  db: {
+    tables: { editorialSchedules, editorialReviewRequests, editorialReleases, editorialReleaseEntries, editorialOutdatedTranslations, editorialTextMarks, editorialThreads, editorialComments, editorialTrashedEntries },
+    migrationsFolder: "migrations"
+  },
+  server: { routes },
+  // A pending schedule's job: run at its time as the team member who scheduled it.
+  jobs: [{ name: PUBLISH_JOB, run: (ctx, data) => runPublishJob(ctx, data) }],
+  // The versions its open releases, pending schedules and review requests wait to publish (SHADE's retention keeps them).
+  keptVersions: { tables: [editorialReleaseEntries, editorialReleases, editorialReviewRequests, editorialSchedules], versions: keptVersions },
+  // A release's preview link, read as the link's maker.
+  previewSets: releaseSets,
+  on: {
+    // Translation state follows every save (in the language saved), and a save after the trash is a restore.
+    "entries.entry.saved": async (ctx, event) => {
+      if (event.data.change === "restore") await noteRestored(ctx.db, event.data.collection, event.subject.id);
+      await trackSave(ctx, event.data.collection, event.data.entry, event.data.locale);
+    },
+    // A deleted entry has nothing left to review; what the module keeps beside it waits for the trash's retention.
+    "entries.entry.deleted": async (ctx, event) => {
+      await withdrawForDeleted(ctx, event.data.collection, event.subject.id);
+      await noteTrashed(ctx.db, event.data.collection, event.subject.id);
+    }
+  },
+  dash: {
+    locales: "dash/locales",
+    pages: [
+      { path: "/modules/editorial/reviews", name: "editorial-reviews", file: "dash/ReviewsPage.vue" },
+      { path: "/modules/editorial/releases", name: "editorial-releases", file: "dash/ReleasesPage.vue" },
+      { path: "/modules/editorial/releases/:id", name: "editorial-release", file: "dash/ReleasePage.vue" }
+    ],
+    sidebar: [
+      { label: "editorial.sidebar.reviews", icon: "i-lucide-list-checks", to: "/modules/editorial/reviews", requires: "content.read", badge: "/badge", section: "content" },
+      { label: "editorial.sidebar.releases", icon: "i-lucide-package", to: "/modules/editorial/releases", requires: "editorial.releases.read", section: "content" }
+    ],
+    // What waits: the review requests this reviewer may decide, in SHADE's Inbox.
+    inbox: [
+      { id: "reviews", label: "editorial.sidebar.reviews", icon: "i-lucide-list-checks", requires: "content.read", count: "/reviews/count", items: "/reviews/inbox", to: "/modules/editorial/reviews" }
+    ],
+    widgets: [
+      { id: "waiting-for-review", label: "editorial.widgets.reviews", description: "editorial.widgets.reviewsDescription", file: "dash/ReviewsWidget.vue", requires: "content.read", size: "medium", sizes: ["small", "medium"] },
+      { id: "scheduled", label: "editorial.widgets.scheduled", description: "editorial.widgets.scheduledDescription", file: "dash/ScheduledWidget.vue", requires: "content.read", size: "medium", sizes: ["small", "medium"] }
+    ],
+    entryActions: [
+      { id: "schedule", file: "dash/ScheduleAction.vue", requires: "content.read" },
+      { id: "release", file: "dash/ReleaseAction.vue", requires: "editorial.releases.manage" },
+      { id: "review-submit", file: "dash/ReviewSubmitAction.vue", requires: "content.read" }
+    ],
+    // Translation state and comment threads beside every collection's editor; their chips say the state in short.
+    panels: [
+      { id: "translations", label: "editorial.panels.translations", file: "dash/TranslationsPanel.vue", requires: "content.read" },
+      { id: "comments", label: "editorial.panels.comments", file: "dash/CommentsPanel.vue", requires: "content.read" }
+    ],
+    entryChips: [
+      { id: "release", file: "dash/ReleaseChip.vue", requires: "editorial.releases.read" },
+      { id: "review", file: "dash/ReviewChip.vue", requires: "content.read" },
+      { id: "translations", file: "dash/TranslationsChip.vue", requires: "content.read" },
+      { id: "comments", file: "dash/CommentsChip.vue", requires: "content.read" }
+    ],
+    entryColumns: [
+      {
+        id: "translations",
+        label: "editorial.column.translations",
+        route: "/translations/column",
+        requires: "content.read",
+        filter: { label: "editorial.column.filter", options: [{ value: "outdated", label: "editorial.column.outdated" }] }
+      }
+    ]
+  },
+  // Tools for an AI assistant: reading, submitting for review and commenting; nothing that publishes.
+  mcp: { tools: editorialTools },
+  // Releases are editors' work, as core's were; the AI holds only its tools' actions.
+  permissions: {
+    actions: EDITORIAL_ACTIONS,
+    grants: { editor: ["editorial.releases.read", "editorial.releases.manage"], ai: ["editorial.ai.read", "editorial.ai.write"] }
+  },
+  // The translation state and comment threads of entries in SHADE's trash, as long as the trash keeps them by default.
+  retention: [
+    {
+      key: "trashed",
+      label: "editorial.retention.trashed",
+      help: "editorial.retention.trashedHelp",
+      defaultDays: 30,
+      minDays: 1,
+      purge: (db, before) => forgetTrashed(db, before)
+    }
+  ]
+});
+export {
+  AddToReleaseInput,
+  ApproveReviewInput,
+  COMMENT_MAX,
+  ColumnQuery,
+  CommentInput,
+  CreateReleaseInput,
+  CreateScheduleInput,
+  CreateThreadInput,
+  EntryTarget,
+  PublishReleaseInput,
+  ReleaseEntryAction,
+  ReleaseListQuery,
+  ReleasePreviewInput,
+  ReleaseStatus,
+  ResolveInput,
+  ReviewStatus,
+  ScheduleAction,
+  ScheduleQuery,
+  ScheduleStatus,
+  ScheduleTarget,
+  SendBackReviewInput,
+  SubmitReviewInput,
+  TranslationDoneInput,
+  UpdateReleaseInput,
+  module_default as default
+};

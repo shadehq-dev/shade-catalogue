@@ -1,0 +1,42 @@
+{
+  "errors": {
+    "unavailable": "Opzoeken lukt nu niet. Vul de gegevens zelf in.",
+    "limit": "Het opzoeken van bedrijven is voor vandaag op. Vul het bedrijf zelf in.",
+    "addressDisabled": "Adres opzoeken staat uit. Vul het adres zelf in.",
+    "companyDisabled": "Bedrijf opzoeken staat uit. Vul het bedrijf zelf in.",
+    "kvkKeyRejected": "Bedrijf opzoeken is niet goed ingesteld. Vul het bedrijf zelf in."
+  },
+  "starters": {
+    "common": {
+      "headline": "Kop",
+      "intro": "Inleiding"
+    },
+    "address": {
+      "label": "Adres opzoeken",
+      "description": "Een postcode en huisnummer vullen straat en plaats in van een formulier op dezelfde pagina, zoals de winkelwagen. Vraagt dat adres opzoeken aanstaat bij de module Nederlandse diensten.",
+      "postcode": "Postcode",
+      "houseNumber": "Huisnummer",
+      "sending": "Opzoeken…",
+      "refused": "Controleer de postcode en het huisnummer.",
+      "busy": "Te veel opzoekingen. Probeer het over een minuut opnieuw.",
+      "failed": "Opzoeken lukte niet. Vul het adres zelf in.",
+      "done": "Gevonden: ",
+      "gap": " ",
+      "comma": ", ",
+      "defaultHeadline": "Zoek uw adres",
+      "defaultIntro": "Typ uw postcode en huisnummer om het adres hieronder in te vullen."
+    },
+    "company": {
+      "label": "Bedrijf opzoeken",
+      "description": "Een bedrijfsnaam of KvK-nummer vult naam, KvK-nummer en adres in van een formulier op dezelfde pagina, zoals de winkelwagen. Voor ingelogde klanten; vraagt dat bedrijf opzoeken aanstaat bij de module Nederlandse diensten.",
+      "query": "Bedrijfsnaam of KvK-nummer",
+      "sending": "Opzoeken…",
+      "refused": "Opzoeken kan alleen als u bent ingelogd. Vul het bedrijf zelf in.",
+      "busy": "Te veel opzoekingen. Probeer het over enkele minuten opnieuw.",
+      "failed": "Opzoeken lukte niet. Vul het bedrijf zelf in.",
+      "gap": " · ",
+      "defaultHeadline": "Zoek uw bedrijf",
+      "defaultIntro": "Zoek uw bedrijf op naam of KvK-nummer om de gegevens hieronder in te vullen."
+    }
+  }
+}

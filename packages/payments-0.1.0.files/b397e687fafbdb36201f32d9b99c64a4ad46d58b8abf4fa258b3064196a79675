@@ -1,0 +1,640 @@
+// module.ts
+import { and as and3, isNotNull, isNull as isNull2, lt as lt2 } from "drizzle-orm";
+import { defineModule } from "@shadestack/module-sdk/server";
+
+// shared/actions.ts
+var PAYMENTS_ACTIONS = {
+  /** The Payments screen: every payment the modules took, with what each was for. Admins only by default. */
+  "payments.payments.read": [],
+  /** Read the payments' numbers through the AI's tools: counts and amounts by status, never a checkout address. */
+  "payments.read": []
+};
+
+// shared/payments.ts
+import { Id, ListQuery, Timestamp } from "@shadestack/module-sdk/shared";
+import * as z from "zod";
+var PaymentProviderName = z.enum(["mollie"]);
+var PaymentStatus = z.enum(["open", "pending", "paid", "failed", "canceled", "expired"]);
+var PAYMENT_STATUSES = PaymentStatus.options;
+var MOLLIE_API_KEY = /^(test|live)_[A-Za-z0-9]{20,}$/;
+var MAX_PAYMENT_CENTS = 1e8;
+var EuroAmount = z.strictObject({
+  amount: z.number().int().min(0).max(MAX_PAYMENT_CENTS),
+  currency: z.literal("EUR")
+});
+var Payment = z.object({
+  id: Id,
+  source: z.string(),
+  reference: z.string(),
+  amount: EuroAmount,
+  refunded: EuroAmount,
+  description: z.string(),
+  status: PaymentStatus,
+  provider: PaymentProviderName,
+  /** Test payments take no real money. */
+  mode: z.enum(["test", "live"]),
+  providerPaymentId: z.string().nullable(),
+  checkoutUrl: z.string().nullable(),
+  paidAt: Timestamp.nullable(),
+  createdAt: Timestamp,
+  updatedAt: Timestamp
+});
+var PaymentListQuery = ListQuery.pick({ page: true, perPage: true }).extend({
+  status: PaymentStatus.optional(),
+  source: z.string().max(64).optional()
+});
+var PaymentsOverview = z.object({
+  /** `test` takes no real money. Null until a key is stored. */
+  mode: z.enum(["test", "live"]).nullable(),
+  /**
+   * Payments that still need the stored key: open or pending ones, and paid ones not fully refunded. Webhooks and
+   * refunds for them go to Mollie with the key stored now, so replacing it with another account's or a live key for a
+   * test one breaks them.
+   */
+  needKey: z.number().int()
+});
+var PaymentEventData = Payment;
+
+// shared/settings.ts
+var SETTINGS_FIELDS = [
+  { kind: "text", name: "mollieApiKey", label: "payments.settings.mollieApiKey", help: "payments.settings.mollieApiKeyHelp", required: true, maxLength: 200 }
+];
+var SECRET_SETTINGS = ["mollieApiKey"];
+
+// server/calls.ts
+import { defineModuleCalls } from "@shadestack/module-sdk/server";
+
+// shared/calls.ts
+import * as z2 from "zod";
+var PaymentId = z2.object({ id: z2.string().min(1).max(64) });
+var StartPaymentInput = z2.object({
+  /** The module's own record (an order id). */
+  reference: z2.string().min(1).max(200),
+  amount: EuroAmount.refine((value) => value.amount >= 1 && value.amount <= MAX_PAYMENT_CENTS, "An amount of at least one cent"),
+  description: z2.string().trim().min(1).max(255),
+  /** Where the provider sends the visitor afterwards: a page of the site. */
+  redirectUrl: z2.url().max(2e3),
+  /** The page's language (`nl`, `en`), for the provider's checkout. */
+  locale: z2.string().max(10).optional(),
+  /** A retried start with the same key returns the same payment instead of a second one. */
+  idempotencyKey: z2.string().min(8).max(200)
+});
+var RefundPaymentInput = PaymentId.extend({
+  amount: EuroAmount.refine((value) => value.amount >= 1, "A refund of at least one cent"),
+  reason: z2.string().trim().max(255).optional()
+});
+var PAYMENTS_CALLS = {
+  start: {
+    description: "Starts a hosted checkout for the caller: the payment's id and where to send the visitor",
+    input: StartPaymentInput,
+    answer: z2.object({ paymentId: z2.string(), checkoutUrl: z2.string() })
+  },
+  get: {
+    description: "One of the caller's payments",
+    input: PaymentId,
+    answer: Payment
+  },
+  getMany: {
+    description: "Several of the caller's payments in one query (a list of orders), in no set order; unknown ids are left out",
+    input: z2.object({ ids: z2.array(z2.string().max(64)).max(500) }),
+    answer: z2.array(Payment)
+  },
+  cancel: {
+    description: "Cancels one of the caller's payments that is not paid yet, where the provider allows it: whether it did",
+    input: PaymentId,
+    answer: z2.object({ cancelled: z2.boolean() })
+  },
+  refund: {
+    description: "Refunds (part of) one of the caller's paid payments: the payment after the refund",
+    input: RefundPaymentInput,
+    answer: Payment
+  }
+};
+
+// server/service.ts
+import { and, count, desc, eq, inArray, isNull, lt, or } from "drizzle-orm";
+import {
+  assertCan,
+  conflict,
+  emit,
+  getModuleSettings,
+  inTransaction,
+  notFound,
+  normalizeUuid,
+  OutboundFailure,
+  pageOf,
+  parseInput,
+  moduleFetch,
+  providerUrl,
+  recordAudit,
+  recordModuleRefusal,
+  ShadeError,
+  toIso,
+  toIsoOrNull,
+  validation,
+  verifyByFetchingBack
+} from "@shadestack/module-sdk/server";
+
+// server/mollie.ts
+var MOLLIE_API = "https://api.mollie.com/v2";
+var MOLLIE_WEBHOOK_ID = { field: "id", pattern: /tr_[A-Za-z0-9]{4,40}/ };
+var LOCALES = { nl: "nl_NL", en: "en_US", de: "de_DE", fr: "fr_FR", es: "es_ES", it: "it_IT" };
+var toMollieAmount = (cents) => `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
+function fromMollieAmount(value) {
+  const match = /^(\d+)\.(\d{2})$/.exec(value);
+  if (!match) throw new Error(`Unexpected amount from Mollie: ${value}`);
+  return Number(match[1]) * 100 + Number(match[2]);
+}
+var STATUSES = {
+  open: "open",
+  pending: "pending",
+  authorized: "pending",
+  paid: "paid",
+  failed: "failed",
+  canceled: "canceled",
+  expired: "expired"
+};
+function statusOf(value) {
+  const status = STATUSES[value];
+  if (!status) throw new Error(`Unknown Mollie payment status: ${value}`);
+  return status;
+}
+function createMollieClient(options) {
+  const base = (options.baseUrl ?? MOLLIE_API).replace(/\/+$/, "");
+  async function call(method, path, body, headers = {}) {
+    const response = await options.fetch(`${base}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${options.apiKey}`, accept: "application/json", ...body ? { "content-type": "application/json" } : {}, ...headers },
+      ...body ? { body: JSON.stringify(body) } : {}
+    });
+    const text2 = await response.text();
+    const data = text2 ? JSON.parse(text2) : {};
+    if (!response.ok) throw new Error(`Mollie answered ${response.status}: ${typeof data.detail === "string" ? data.detail : response.statusText}`);
+    return data;
+  }
+  return {
+    mode: options.apiKey.startsWith("live_") ? "live" : "test",
+    async createPayment(input) {
+      const payment = await call("POST", "/payments", {
+        amount: { currency: "EUR", value: toMollieAmount(input.amountCents) },
+        description: input.description,
+        redirectUrl: input.redirectUrl,
+        webhookUrl: input.webhookUrl,
+        ...input.locale && LOCALES[input.locale] ? { locale: LOCALES[input.locale] } : {},
+        metadata: { paymentId: input.paymentId }
+      }, { "idempotency-key": input.idempotencyKey });
+      const checkoutUrl = payment._links.checkout?.href;
+      if (!checkoutUrl) throw new Error("Mollie returned no checkout link");
+      return { providerPaymentId: payment.id, checkoutUrl };
+    },
+    async getPayment(providerPaymentId) {
+      const payment = await call("GET", `/payments/${encodeURIComponent(providerPaymentId)}`);
+      return { status: statusOf(payment.status), amountCents: fromMollieAmount(payment.amount.value), currency: payment.amount.currency, refundedCents: payment.amountRefunded ? fromMollieAmount(payment.amountRefunded.value) : 0 };
+    },
+    async cancel(providerPaymentId) {
+      const payment = await call("DELETE", `/payments/${encodeURIComponent(providerPaymentId)}`);
+      return { status: statusOf(payment.status) };
+    },
+    async refund(providerPaymentId, amountCents, reason) {
+      const refund = await call("POST", `/payments/${encodeURIComponent(providerPaymentId)}/refunds`, {
+        amount: { currency: "EUR", value: toMollieAmount(amountCents) },
+        ...reason ? { description: reason } : {}
+      });
+      return { providerRefundId: refund.id };
+    }
+  };
+}
+
+// server/payments.sql.ts
+import { createdAt, id } from "@shadestack/module-sdk/server";
+import { index, integer, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+var paymentsPayments = pgTable("payments_payments", {
+  id: id(),
+  /** The module it is for: `commerce`. */
+  source: text("source").notNull(),
+  /** The module's own record: an order id. */
+  reference: text("reference").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  refundedCents: integer("refunded_cents").notNull().default(0),
+  currency: text("currency").notNull().default("EUR"),
+  description: text("description").notNull(),
+  status: text("status").notNull().default("open"),
+  provider: text("provider").notNull(),
+  mode: text("mode").notNull(),
+  providerPaymentId: text("provider_payment_id").unique(),
+  checkoutUrl: text("checkout_url"),
+  idempotencyKey: text("idempotency_key").notNull(),
+  paidAt: timestamp("paid_at", { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => /* @__PURE__ */ new Date())
+}, (t) => [
+  uniqueIndex("payments_payments_source_idempotency_key_idx").on(t.source, t.idempotencyKey),
+  index("payments_payments_source_reference_idx").on(t.source, t.reference),
+  index("payments_payments_created_at_idx").on(t.createdAt)
+]);
+
+// server/service.ts
+var WEBHOOK_PATH = "/webhook";
+var WEBHOOK_REFUSED = "payments.webhook-refused";
+var eur = (amount) => ({ amount, currency: "EUR" });
+function toPayment(row) {
+  return {
+    id: row.id,
+    source: row.source,
+    reference: row.reference,
+    amount: eur(row.amountCents),
+    refunded: eur(row.refundedCents),
+    description: row.description,
+    status: row.status,
+    provider: "mollie",
+    mode: row.mode,
+    providerPaymentId: row.providerPaymentId,
+    checkoutUrl: row.checkoutUrl,
+    paidAt: toIsoOrNull(row.paidAt),
+    createdAt: toIso(row.createdAt),
+    updatedAt: toIso(row.updatedAt)
+  };
+}
+async function apiKeyOf(ctx) {
+  const { mollieApiKey } = await getModuleSettings(ctx, "payments");
+  return typeof mollieApiKey === "string" && MOLLIE_API_KEY.test(mollieApiKey) ? mollieApiKey : null;
+}
+async function mollieFor(ctx) {
+  const apiKey = await apiKeyOf(ctx);
+  if (!apiKey) throw conflict({ key: "payments.errors.notSetUp" }, "Payments are not set up");
+  return createMollieClient({ apiKey, fetch: (url2, init) => moduleFetch(ctx, url2, init), baseUrl: providerUrl(ctx, "mollie") ?? MOLLIE_API });
+}
+function unavailableIn(error) {
+  for (let found = error, depth = 0; found && depth < 5; found = found.cause, depth++) {
+    if (found instanceof OutboundFailure && found.reason === "open") {
+      const unavailable = new ShadeError("UNAVAILABLE", "Payments are not available just now. Try again in a few minutes.", void 0, { key: "payments.errors.unavailable" });
+      Object.defineProperty(unavailable, "cause", { value: found, enumerable: false });
+      return unavailable;
+    }
+  }
+  return null;
+}
+async function startPayment(ctx, source, input) {
+  const parsed = parseInput(StartPaymentInput, input);
+  const mollie = await mollieFor(ctx);
+  if (!ctx.apiUrl) throw conflict({ key: "payments.errors.needsApiUrl" }, "Payments need SHADE's address (SHADE_API_URL)");
+  const byKey = and(eq(paymentsPayments.source, source), eq(paymentsPayments.idempotencyKey, parsed.idempotencyKey));
+  const [existing] = await ctx.db.select().from(paymentsPayments).where(byKey);
+  if (existing) {
+    if (existing.amountCents !== parsed.amount.amount) throw conflict({ key: "payments.errors.keyOtherAmount" }, "This idempotency key was used for another amount: use a new key");
+    const live = livingCheckout(existing);
+    if (live) return live;
+    if (existing.checkoutUrl) throw conflict({ key: "payments.errors.keyFinished" }, "The payment of this idempotency key has finished: start a new one with a new key");
+  }
+  const [inserted] = existing ? [existing] : await ctx.db.insert(paymentsPayments).values({
+    source,
+    reference: parsed.reference,
+    amountCents: parsed.amount.amount,
+    description: parsed.description,
+    provider: "mollie",
+    mode: mollie.mode,
+    idempotencyKey: parsed.idempotencyKey
+  }).onConflictDoNothing().returning();
+  const row = inserted ?? (await ctx.db.select().from(paymentsPayments).where(byKey))[0];
+  try {
+    const created = await mollie.createPayment({
+      paymentId: row.id,
+      amountCents: row.amountCents,
+      description: row.description,
+      redirectUrl: parsed.redirectUrl,
+      webhookUrl: `${ctx.apiUrl.replace(/\/+$/, "")}/api/v1/account/payments${WEBHOOK_PATH}`,
+      ...parsed.locale ? { locale: parsed.locale } : {},
+      idempotencyKey: `${source}:${parsed.idempotencyKey}`
+    });
+    await ctx.db.update(paymentsPayments).set({ providerPaymentId: created.providerPaymentId, checkoutUrl: created.checkoutUrl, status: "open" }).where(and(eq(paymentsPayments.id, row.id), or(isNull(paymentsPayments.providerPaymentId), eq(paymentsPayments.status, "open"))));
+    return { paymentId: row.id, checkoutUrl: created.checkoutUrl };
+  } catch (error) {
+    const unavailable = unavailableIn(error);
+    if (unavailable) throw unavailable;
+    const [now] = await ctx.db.select().from(paymentsPayments).where(eq(paymentsPayments.id, row.id));
+    const live = now ? livingCheckout(now) : null;
+    if (live) return live;
+    await ctx.db.update(paymentsPayments).set({ status: "failed" }).where(and(eq(paymentsPayments.id, row.id), isNull(paymentsPayments.checkoutUrl)));
+    const reason = error instanceof Error ? error.message : String(error);
+    throw conflict({ key: "payments.errors.startFailed", params: { reason } }, `The payment could not be started: ${reason}`);
+  }
+}
+function livingCheckout(row) {
+  return row.checkoutUrl && (row.status === "open" || row.status === "pending") ? { paymentId: row.id, checkoutUrl: row.checkoutUrl } : null;
+}
+async function getPayment(ctx, source, id2) {
+  const key = normalizeUuid(id2);
+  const [row] = key ? await ctx.db.select().from(paymentsPayments).where(and(eq(paymentsPayments.id, key), eq(paymentsPayments.source, source))) : [];
+  if (!row) throw notFound({ key: "payments.errors.notFound" }, "Payment not found");
+  return toPayment(row);
+}
+async function getPayments(ctx, source, ids) {
+  const keys = [...new Set(ids.map((id2) => normalizeUuid(id2)).filter((key) => !!key))];
+  if (!keys.length) return [];
+  const rows = await ctx.db.select().from(paymentsPayments).where(and(inArray(paymentsPayments.id, keys), eq(paymentsPayments.source, source)));
+  return rows.map(toPayment);
+}
+async function cancelPayment(ctx, source, id2) {
+  const payment = await getPayment(ctx, source, id2);
+  if (!["open", "pending"].includes(payment.status) || !payment.providerPaymentId) return false;
+  const mollie = await mollieFor(ctx);
+  let status;
+  try {
+    status = (await mollie.cancel(payment.providerPaymentId)).status;
+  } catch (error) {
+    ctx.log.warn(`payment ${payment.id} could not be cancelled at Mollie`, { error: error instanceof Error ? error.message : error });
+    return false;
+  }
+  if (status !== "canceled") return false;
+  await inTransaction(ctx, async (inTx) => {
+    const [cancelled] = await inTx.db.update(paymentsPayments).set({ status: "canceled" }).where(and(eq(paymentsPayments.id, payment.id), inArray(paymentsPayments.status, ["open", "pending"]))).returning();
+    if (!cancelled) return;
+    await recordAudit(inTx.db, inTx, { action: "payments.cancel", targetType: "payment", targetId: payment.id, summary: `Cancelled the payment "${payment.description}"` });
+    await emitStatus(inTx, cancelled, "canceled");
+  });
+  return true;
+}
+async function refundPayment(ctx, source, input) {
+  const { id: id2, amount, reason } = parseInput(RefundPaymentInput, input);
+  const key = normalizeUuid(id2);
+  if (!key) throw notFound({ key: "payments.errors.notFound" }, "Payment not found");
+  const refused = await inTransaction(ctx, async (inTx) => {
+    const tx = inTx.db;
+    const [payment] = await tx.select().from(paymentsPayments).where(and(eq(paymentsPayments.id, key), eq(paymentsPayments.source, source))).for("update");
+    if (!payment) throw notFound({ key: "payments.errors.notFound" }, "Payment not found");
+    if (payment.status !== "paid" || !payment.providerPaymentId) throw conflict({ key: "payments.errors.refundPaidOnly" }, "Only paid payments can be refunded");
+    const mollie = await mollieFor(inTx);
+    const remote = await mollie.getPayment(payment.providerPaymentId);
+    const refunded = Math.max(payment.refundedCents, Math.min(remote.refundedCents, payment.amountCents));
+    if (refunded !== payment.refundedCents) await tx.update(paymentsPayments).set({ refundedCents: refunded }).where(eq(paymentsPayments.id, key));
+    const left = payment.amountCents - refunded;
+    if (amount.amount > left) return left;
+    await mollie.refund(payment.providerPaymentId, amount.amount, reason);
+    const [after] = await tx.update(paymentsPayments).set({ refundedCents: refunded + amount.amount }).where(eq(paymentsPayments.id, key)).returning();
+    await recordAudit(tx, inTx, { action: "payments.refund", targetType: "payment", targetId: key, summary: `Refunded ${amount.amount} cents of "${payment.description}"` });
+    await emitStatus(inTx, after, "refunded");
+    return null;
+  });
+  if (refused !== null) throw conflict({ key: "payments.errors.refundAtMost", params: { cents: refused } }, `At most ${refused} cents can still be refunded`);
+  return getPayment(ctx, source, key);
+}
+var PAYMENT_TRANSITIONS = {
+  open: ["open", "pending", "paid", "failed", "canceled", "expired"],
+  pending: ["pending", "paid", "failed", "canceled", "expired"],
+  paid: ["paid"],
+  failed: ["failed", "paid"],
+  canceled: ["canceled", "paid"],
+  expired: ["expired", "paid"]
+};
+var canMovePayment = (from, to) => PAYMENT_TRANSITIONS[from].includes(to);
+async function emitStatus(ctx, row, change) {
+  await emit(ctx, `payment.${change}`, { type: "payment", id: row.id }, toPayment(row));
+}
+async function handleWebhook(ctx, rawBody) {
+  const mollie = await mollieFor(ctx);
+  const verdict = await inTransaction(ctx, async (inTx) => {
+    const tx = inTx.db;
+    const checked = await verifyByFetchingBack(rawBody, {
+      ...MOLLIE_WEBHOOK_ID,
+      fetch: async (id2) => {
+        const [row2] = await tx.select().from(paymentsPayments).where(eq(paymentsPayments.providerPaymentId, id2)).for("update");
+        return row2 ? { row: row2, remote: await mollie.getPayment(id2) } : null;
+      }
+    });
+    if (!checked.ok) return checked.reason;
+    const { row, remote } = checked.resource;
+    const mismatch = remote.status === "paid" && (remote.amountCents !== row.amountCents || remote.currency !== row.currency);
+    const reported = mismatch ? "failed" : remote.status;
+    const status = canMovePayment(row.status, reported) ? reported : row.status;
+    const refunded = Math.max(row.refundedCents, Math.min(remote.refundedCents, row.amountCents));
+    const [changed] = await tx.update(paymentsPayments).set({ status, refundedCents: refunded, ...status === "paid" && !row.paidAt ? { paidAt: /* @__PURE__ */ new Date() } : {} }).where(eq(paymentsPayments.id, row.id)).returning();
+    if (mismatch) inTx.log.warn(`${row.id}: paid ${remote.amountCents} ${remote.currency}, expected ${row.amountCents} ${row.currency}; marked failed`);
+    if (status !== row.status) await emitStatus(inTx, changed, status);
+    if (refunded > row.refundedCents) await emitStatus(inTx, changed, "refunded");
+    return null;
+  });
+  if (verdict === null) return;
+  await recordModuleRefusal(ctx, {
+    action: WEBHOOK_REFUSED,
+    subject: "mollie",
+    summary: verdict === "no-id" ? "Refused a payment webhook that named no Mollie payment" : "Refused a payment webhook about a payment this instance does not know",
+    reason: verdict,
+    windowMs: 6e4
+  });
+  if (verdict === "no-id") throw validation({ key: "payments.errors.invalidWebhook" }, "Invalid webhook", []);
+}
+async function listPayments(ctx, query) {
+  assertCan(ctx.actor, "payments.payments.read");
+  const parsed = parseInput(PaymentListQuery, query);
+  const conditions = [];
+  if (parsed.status) conditions.push(eq(paymentsPayments.status, parsed.status));
+  if (parsed.source) conditions.push(eq(paymentsPayments.source, parsed.source));
+  const where = and(...conditions);
+  const { limit, offset } = pageOf(parsed);
+  const [rows, [total]] = await Promise.all([
+    ctx.db.select().from(paymentsPayments).where(where).orderBy(desc(paymentsPayments.createdAt), desc(paymentsPayments.id)).limit(limit).offset(offset),
+    ctx.db.select({ value: count() }).from(paymentsPayments).where(where)
+  ]);
+  return { items: rows.map(toPayment), total: total?.value ?? 0, page: parsed.page, perPage: parsed.perPage };
+}
+async function paymentsOverview(ctx) {
+  assertCan(ctx.actor, "payments.payments.read");
+  const apiKey = await apiKeyOf(ctx);
+  const [needKey] = await ctx.db.select({ value: count() }).from(paymentsPayments).where(or(
+    inArray(paymentsPayments.status, ["open", "pending"]),
+    and(eq(paymentsPayments.status, "paid"), lt(paymentsPayments.refundedCents, paymentsPayments.amountCents))
+  ));
+  return { mode: apiKey ? apiKey.startsWith("live_") ? "live" : "test" : null, needKey: needKey?.value ?? 0 };
+}
+
+// server/calls.ts
+var provides = defineModuleCalls(PAYMENTS_CALLS, {
+  start: (ctx, input, { caller }) => startPayment(ctx, caller, input),
+  get: (ctx, { id: id2 }, { caller }) => getPayment(ctx, caller, id2),
+  getMany: (ctx, { ids }, { caller }) => getPayments(ctx, caller, ids),
+  cancel: async (ctx, { id: id2 }, { caller }) => ({ cancelled: await cancelPayment(ctx, caller, id2) }),
+  refund: (ctx, input, { caller }) => refundPayment(ctx, caller, input)
+});
+
+// server/mcp.ts
+import { and as and2, count as count2, desc as desc2, eq as eq2, gte, sum } from "drizzle-orm";
+import { assertCan as assertCan2, defineMcpTool } from "@shadestack/module-sdk/server";
+import * as z3 from "zod";
+function tool(spec) {
+  return defineMcpTool({ ...spec, action: "payments.read", readOnly: true });
+}
+var DAY_MS = 24 * 60 * 60 * 1e3;
+var paymentsTools = [
+  tool({
+    name: "payments_by_status",
+    description: "The payments started in the last days (7 unless days is given), per status: how many, the amount asked and what has been refunded, in euro cents. Totals only.",
+    input: z3.object({ days: z3.number().int().min(1).max(366).default(7).describe("How many days back, 1 to 366") }),
+    handler: async (ctx, input) => {
+      assertCan2(ctx.actor, "payments.read");
+      const since = new Date(Date.now() - input.days * DAY_MS);
+      const rows = await ctx.db.select({ status: paymentsPayments.status, count: count2(), amountCents: sum(paymentsPayments.amountCents), refundedCents: sum(paymentsPayments.refundedCents) }).from(paymentsPayments).where(gte(paymentsPayments.createdAt, since)).groupBy(paymentsPayments.status);
+      return {
+        since: since.toISOString(),
+        currency: "EUR",
+        statuses: rows.map((row) => ({ status: row.status, count: row.count, amountCents: Number(row.amountCents ?? 0), refundedCents: Number(row.refundedCents ?? 0) }))
+      };
+    }
+  }),
+  tool({
+    name: "payments_recent",
+    description: "The latest payments, newest first, maybe of one status or one plugin: when, the plugin and its record (an order id), what it was for, the amount and what was refunded in euro cents, the status and whether it was a test payment. No checkout address.",
+    input: z3.object({
+      limit: z3.number().int().min(1).max(50).default(20).describe("How many payments, 1 to 50"),
+      status: PaymentStatus.optional().describe("Only payments of this status"),
+      plugin: z3.string().max(64).optional().describe("Only payments of this plugin, such as commerce")
+    }),
+    handler: async (ctx, input) => {
+      assertCan2(ctx.actor, "payments.read");
+      const conditions = [];
+      if (input.status) conditions.push(eq2(paymentsPayments.status, input.status));
+      if (input.plugin) conditions.push(eq2(paymentsPayments.source, input.plugin));
+      const rows = await ctx.db.select().from(paymentsPayments).where(and2(...conditions)).orderBy(desc2(paymentsPayments.createdAt), desc2(paymentsPayments.id)).limit(input.limit);
+      return {
+        payments: rows.map((row) => ({
+          createdAt: row.createdAt.toISOString(),
+          plugin: row.source,
+          reference: row.reference,
+          description: row.description,
+          amountCents: row.amountCents,
+          refundedCents: row.refundedCents,
+          currency: row.currency,
+          status: row.status,
+          test: row.mode === "test",
+          paidAt: row.paidAt?.toISOString() ?? null
+        }))
+      };
+    }
+  })
+];
+
+// server/routes.ts
+import { parseInput as parseInput2 } from "@shadestack/module-sdk/server";
+var routes = [
+  {
+    method: "POST",
+    path: WEBHOOK_PATH,
+    auth: "public",
+    // 300 a minute per IP, far above what a shop needs, so nobody can make the API call Mollie without end.
+    rateLimit: { limit: 300, windowMs: 6e4, key: "ip" },
+    rawBody: true,
+    doc: { summary: "Mollie's webhook: it only names a payment, which is fetched from Mollie again" },
+    handler: async (ctx, request) => {
+      await handleWebhook(ctx, request.rawBody ?? "");
+      return { ok: true };
+    }
+  },
+  {
+    method: "GET",
+    path: "/payments",
+    doc: { summary: "The payments, newest first, by status or plugin", query: PaymentListQuery },
+    handler: (ctx, request) => listPayments(ctx, parseInput2(PaymentListQuery, request.query))
+  },
+  {
+    method: "GET",
+    path: "/overview",
+    doc: { summary: "The stored key's mode and the payments that still need it" },
+    handler: (ctx) => paymentsOverview(ctx)
+  }
+];
+
+// module.ts
+var module_default = defineModule({
+  name: "payments",
+  version: "0.1.0",
+  shade: "^0.1.0-next.0",
+  description: "Hosted checkout through Mollie for the plugins that take money.",
+  // What it may do (SHADE decision 0011): Mollie's API over https, and its webhook as a public route.
+  capabilities: {
+    http: {},
+    network: { hosts: ["api.mollie.com"] }
+  },
+  // Its key: the module needs setup until one is stored, and the modules that require it wait for it.
+  settings: { fields: SETTINGS_FIELDS, secrets: [...SECRET_SETTINGS] },
+  db: {
+    tables: { paymentsPayments },
+    migrationsFolder: "migrations"
+  },
+  server: { routes },
+  provides,
+  // Every change of a payment (SHADE decision 0012 point 24): the module that started it hears it durably in its `on`.
+  emits: {
+    "payment.pending": { description: "A payment is waiting for the bank or the card company", data: PaymentEventData },
+    "payment.paid": { description: "A payment was paid", data: PaymentEventData },
+    "payment.failed": { description: "A payment failed, or was paid with another amount than asked", data: PaymentEventData },
+    "payment.canceled": { description: "A payment was cancelled before it was paid", data: PaymentEventData },
+    "payment.expired": { description: "A payment was not paid in time", data: PaymentEventData },
+    "payment.refunded": { description: "A paid payment was refunded, in part or in full (here or in Mollie's dashboard)", data: PaymentEventData }
+  },
+  // Forged status calls (a body naming no Mollie payment, or one nobody started) in a burst: an alert (plan F2).
+  alerts: {
+    rules: [{
+      name: "webhook-refused",
+      title: { en: "Payment webhooks are being refused", nl: "Betaalwebhooks worden geweigerd" },
+      help: {
+        en: "Calls to the payment webhook named no Mollie payment, or a payment this site never started, in 5 or more minutes of the last 15. Mollie itself never does that: someone may be trying to fake a payment. Nothing was changed.",
+        nl: "Aanroepen van de betaalwebhook noemden geen Mollie-betaling, of een betaling die deze site nooit startte, in 5 of meer minuten van de laatste 15. Mollie doet dat zelf nooit: iemand probeert misschien een betaling na te maken. Er is niets veranderd."
+      },
+      burst: { action: WEBHOOK_REFUSED, count: 5, windowMinutes: 15 }
+    }]
+  },
+  // Payments are bookkeeping records once paid: Dutch law keeps them seven years. One never paid is a record of
+  // nothing and goes much sooner.
+  retention: [
+    {
+      key: "paid",
+      label: "payments.retention.paid",
+      help: "payments.retention.paidHelp",
+      defaultDays: 2557,
+      minDays: 2557,
+      purge: async (db, before) => (await db.delete(paymentsPayments).where(and3(isNotNull(paymentsPayments.paidAt), lt2(paymentsPayments.createdAt, before))).returning({ id: paymentsPayments.id })).length
+    },
+    {
+      key: "unpaid",
+      label: "payments.retention.unpaid",
+      help: "payments.retention.unpaidHelp",
+      defaultDays: 90,
+      minDays: 30,
+      purge: async (db, before) => (await db.delete(paymentsPayments).where(and3(isNull2(paymentsPayments.paidAt), lt2(paymentsPayments.createdAt, before))).returning({ id: paymentsPayments.id })).length
+    }
+  ],
+  // Read-only tools for an AI assistant (SHADE decision 0012 point 28): payments by status, and the latest ones.
+  mcp: { tools: paymentsTools },
+  dash: {
+    locales: "dash/locales",
+    pages: [
+      { path: "/modules/payments/list", name: "payments", file: "dash/PaymentsPage.vue" }
+    ],
+    sidebar: [
+      { label: "payments.sidebar.payments", icon: "i-lucide-credit-card", to: "/modules/payments/list", requires: "payments.payments.read", section: "sales" }
+    ]
+  },
+  permissions: {
+    actions: PAYMENTS_ACTIONS,
+    // The Payments screen is the admins' (they hold every action); the AI's read-only tools read numbers only.
+    grants: {
+      ai: ["payments.read"]
+    }
+  }
+});
+export {
+  EuroAmount,
+  MAX_PAYMENT_CENTS,
+  MOLLIE_API_KEY,
+  PAYMENTS_ACTIONS,
+  PAYMENTS_CALLS,
+  PAYMENT_STATUSES,
+  Payment,
+  PaymentEventData,
+  PaymentListQuery,
+  PaymentProviderName,
+  PaymentStatus,
+  PaymentsOverview,
+  RefundPaymentInput,
+  StartPaymentInput,
+  module_default as default
+};

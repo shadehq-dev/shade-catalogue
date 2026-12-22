@@ -1,0 +1,362 @@
+{
+  "commerce": {
+    "plugin": {
+      "title": "Shop",
+      "description": "Products, a cart and checkout with Mollie, orders and stock."
+    },
+    "sidebar": {
+      "orders": "Orders",
+      "promotions": "Promotions",
+      "ordersKeywords": "invoice, sale, purchase, shipping, tracking"
+    },
+    "tabs": {
+      "orders": "Orders",
+      "stock": "Stock"
+    },
+    "orders": {
+      "title": "Orders",
+      "orderTitle": "Order {number}",
+      "search": "Number, name or email…",
+      "empty": "No orders yet.",
+      "shipping": "Shipping",
+      "includingVat": "including VAT {rate}",
+      "refunded": "Refunded",
+      "oversold": "Paid after the reservation lapsed while stock ran out. Check the stock before shipping.",
+      "markShipped": "Mark shipped",
+      "shippedDone": "Order marked shipped",
+      "cancel": "Cancel order",
+      "cancelledDone": "Order cancelled",
+      "cancelTitle": "Cancel order {number}?",
+      "cancelDescription": "Its stock is released and its payment is cancelled at Mollie. This cannot be undone.",
+      "shipTitle": "Mark order {number} shipped?",
+      "shipDescription": "This order was paid after its stock ran out. Marking it shipped emails the customer, and this cannot be undone.",
+      "refund": "Refund",
+      "refundAmount": "Amount to refund (euros)",
+      "refundTitle": "Refund order {number}?",
+      "refundDescription": "{amount} goes back to the customer through Mollie. This cannot be undone.",
+      "refundDone": "Refund sent",
+      "actionFailed": "That did not work",
+      "history": {
+        "title": "History",
+        "placed": "Order placed",
+        "paid": "Payment received",
+        "fulfilled": "Marked shipped",
+        "cancelled": "Cancelled",
+        "expired": "Expired: not paid in time",
+        "failed": "Payment failed",
+        "download": "Download"
+      },
+      "columns": {
+        "number": "Order",
+        "customer": "Customer",
+        "status": "Status",
+        "total": "Total",
+        "placed": "Placed"
+      },
+      "terms": "Terms accepted: “{text}”, {date}",
+      "paidAt": "Paid",
+      "payment": "Mollie payment",
+      "refundReason": "Reason (optional, the customer sees it)",
+      "reverseCharge": "VAT reverse-charged: {company}, VAT number {vatNumber}",
+      "kvkNumber": "KvK number {number}",
+      "vatCountry": "VAT of {country} (One-Stop-Shop)",
+      "export": "Export outside the EU to {country}: 0% VAT",
+      "invoice": "Invoice {number}",
+      "creditInvoice": "Credit invoice {number}",
+      "tracking": "Tracking",
+      "carrier": "Carrier",
+      "trackingNumber": "Tracking number",
+      "saveTracking": "Save tracking",
+      "trackingSaved": "Tracking saved",
+      "forOrganisation": "Ordered for the organisation {organisation}",
+      "approve": "Approve",
+      "approveTitle": "Approve order {number}?",
+      "approveDescription": "Its payment starts and the buyer gets the link to pay by email. This cannot be undone.",
+      "approvedDone": "Order approved",
+      "reject": "Reject",
+      "rejectReason": "Reason for the buyer",
+      "rejectedDone": "Order rejected",
+      "waitsForApproval": "This order for an organisation waits for one of its approvers. Decide here when the buyer is its only approver.",
+      "rejectedBecause": "Rejected: {reason}",
+      "discount": "Discount: {name}",
+      "discountCode": "Discount: {name} (code {code})"
+    },
+    "stock": {
+      "intro": "How many of each product are in stock. Only products with “Track stock” on a variant are listed; reserved units are held for orders being paid.",
+      "empty": "No products track their stock.",
+      "reserved": "{count} reserved",
+      "onHand": "In stock: {sku}",
+      "saved": "Stock saved",
+      "save": "Save",
+      "saveFor": "Save stock of {sku}",
+      "conflict": {
+        "title": "The stock of {sku} changed meanwhile",
+        "description": "An order was paid or someone else saved it since you read it. Your number is not saved, so nothing is counted twice. Reload to see the stock as it is now; the number you typed for it here goes.",
+        "reload": "Reload the stock"
+      }
+    },
+    "status": {
+      "awaiting-approval": "Waiting for approval",
+      "all": "All",
+      "pending": "Pending",
+      "paid": "Paid",
+      "failed": "Failed",
+      "expired": "Expired",
+      "fulfilled": "Shipped",
+      "cancelled": "Cancelled",
+      "refunded": "Refunded"
+    },
+    "sort": {
+      "priceUp": "Price, low to high",
+      "priceDown": "Price, high to low",
+      "title": "Name (A–Z)"
+    },
+    "source": {
+      "category": "Category"
+    },
+    "settings": {
+      "shippingCents": "Shipping",
+      "shippingCentsHelp": "Added to every order. 0 for free shipping.",
+      "freeShippingFromCents": "Free shipping from",
+      "freeShippingFromCentsHelp": "Orders of at least this amount ship for free. 0 for never.",
+      "reservationMinutes": "Hold stock while paying (minutes)",
+      "reservationMinutesHelp": "How long items stay reserved for someone on Mollie's payment page.",
+      "confirmationPath": "Order page",
+      "confirmationPathHelp": "Slug of the page with the Order status block, where customers land after paying. Default: bestelling.",
+      "notify": "Email new orders to",
+      "notifyHelp": "Who hears of new orders: type an email address and press Enter.",
+      "requireTerms": "Require accepting the terms",
+      "requireTermsHelp": "Customers must tick that they accept the terms before paying; orders without it, or with another text than the terms text below, are refused.",
+      "shippingCountries": "Shipping countries",
+      "shippingCountriesHelp": "The countries the shop ships to; the cart offers them in this order, the first chosen. A country with an amount of its own pays that, the others the shipping above; free shipping from the amount below applies everywhere. Outside the EU an order is an export: the price without VAT, at 0%.",
+      "addShippingCountry": "Add a country",
+      "country": "Country",
+      "countryCents": "Shipping",
+      "oss": "Charge the customer's country VAT (One-Stop-Shop)",
+      "ossHelp": "For shops above €10,000 a year in sales to consumers in other EU countries, registered for OSS: the VAT in the price follows the delivery country's rate. The price stays the same.",
+      "businessCustomers": "Sell to businesses (reverse charge)",
+      "businessCustomersHelp": "Customers can order for a business with its VAT number. A business in another EU country pays the price without VAT, with VAT reverse-charged. Check the numbers in VIES.",
+      "shippingWeights": "Shipping by weight",
+      "shippingWeightsHelp": "Extra shipping for heavier parcels: from this weight (in grams, e.g. 5000 for 5 kg) this amount is added. The heaviest band the parcel reaches counts. Weights are set per product variant. Free shipping still applies.",
+      "addShippingWeight": "Add a weight band",
+      "fromGrams": "From (grams)",
+      "weightCents": "Extra",
+      "kvkNumber": "KvK number",
+      "kvkNumberHelp": "Your Chamber of Commerce number, shown on invoices.",
+      "sellerVatNumber": "VAT number",
+      "sellerVatNumberHelp": "Your own VAT number, shown on invoices, such as NL123456789B01.",
+      "sections": {
+        "shipping": "Shipping",
+        "orders": "Orders and checkout",
+        "invoices": "Invoices and seller details"
+      },
+      "termsTexts": "Terms text",
+      "termsTextsHelp": "What the Cart block shows by the terms box, per language of the site (nl, en…). The text the customer accepted is kept with the order. Without any: \"Ik ga akkoord met de algemene voorwaarden.\" and \"I agree to the terms and conditions.\"",
+      "addTermsText": "Add a language",
+      "termsLanguage": "Language (code)",
+      "termsText": "Text",
+      "approvalHours": "Hours an order waits for approval",
+      "approvalHoursHelp": "An order for an organisation above its approval amount waits this long for one of its approvers, its stock held, before it lapses."
+    },
+    "retention": {
+      "carts": "Carts",
+      "cartsHelp": "What visitors put in a cart and left there. A cart holds no personal details, and is removed once its order is placed.",
+      "orders": "Orders",
+      "ordersHelp": "Orders are bookkeeping records. Dutch law asks to keep them for seven years, which is the default for Dutch setups.",
+      "unpaidOrders": "Orders never paid",
+      "unpaidOrdersHelp": "Failed, expired or cancelled before payment. Orders still waiting for their payment are kept.",
+      "promotions": "Ended promotions",
+      "promotionsHelp": "Promotions that ended this long ago. Their orders keep the name and the amounts. Never fewer than 31 days: the lowest price of the last 30 days counts them.",
+      "priceHistory": "Past prices",
+      "priceHistoryHelp": "Each product’s earlier prices, for the lowest price of the last 30 days shown with a reduction. Never fewer than 31 days."
+    },
+    "privacy": {
+      "orders": "Orders",
+      "ordersKept": "Kept: paid orders are bookkeeping records, which the law requires keeping for seven years. They are deleted after that. Orders never paid are deleted; one still waiting for its payment stays until it lapses.",
+      "invoices": "Invoices",
+      "emails": "Order emails waiting to be sent: only which order and which email, never what it says",
+      "organisationAddresses": "Delivery addresses of their organisations",
+      "organisationAddressesKept": "Kept: they belong to the organisation, which its buyers keep and use; they go when the organisation is deleted."
+    },
+    "countries": {
+      "NL": "Netherlands",
+      "BE": "Belgium",
+      "DE": "Germany",
+      "FR": "France",
+      "LU": "Luxembourg",
+      "AT": "Austria",
+      "ES": "Spain",
+      "IT": "Italy",
+      "DK": "Denmark",
+      "SE": "Sweden",
+      "FI": "Finland",
+      "IE": "Ireland",
+      "PT": "Portugal",
+      "PL": "Poland",
+      "BG": "Bulgaria",
+      "CY": "Cyprus",
+      "CZ": "Czechia",
+      "EE": "Estonia",
+      "GR": "Greece",
+      "HR": "Croatia",
+      "HU": "Hungary",
+      "LT": "Lithuania",
+      "LV": "Latvia",
+      "MT": "Malta",
+      "RO": "Romania",
+      "SI": "Slovenia",
+      "SK": "Slovakia",
+      "GB": "United Kingdom",
+      "CH": "Switzerland",
+      "NO": "Norway",
+      "IS": "Iceland",
+      "LI": "Liechtenstein",
+      "US": "United States",
+      "CA": "Canada",
+      "AU": "Australia"
+    },
+    "email": {
+      "source": "Shop"
+    },
+    "actions": {
+      "read": "Read the shop's numbers through the AI's tools",
+      "orders": {
+        "read": "View orders",
+        "manage": "Manage orders",
+        "expire": "Order expired",
+        "refund": "Refund orders"
+      },
+      "stock": {
+        "manage": "Manage stock"
+      },
+      "checkout": "Checkout",
+      "payment": "Payment"
+    },
+    "contactPanel": {
+      "title": "Orders",
+      "none": "No orders.",
+      "more": "and {n} older order | and {n} older orders",
+      "open": "To the orders"
+    },
+    "widgets": {
+      "toShip": "Orders to ship",
+      "toShipDescription": "Paid orders that are not marked as shipped yet.",
+      "toShipCount": "order to ship | orders to ship",
+      "toShipEmpty": "Nothing to ship.",
+      "toShipOpen": "Open the orders",
+      "toShipMore": "and {n} more | and {n} more"
+    },
+    "roles": {
+      "shopManager": {
+        "label": "Shop manager",
+        "description": "Runs the shop: orders, refunds and stock, and manages the shop’s team members."
+      },
+      "orderHandler": {
+        "label": "Order handler",
+        "description": "Handles orders: ships and cancels them, without refunds."
+      },
+      "stockClerk": {
+        "label": "Stock clerk",
+        "description": "Keeps the stock up to date."
+      }
+    },
+    "errors": {
+      "tooManyUnpaid": "You have {max} orders waiting for payment. Pay one of them, or wait until they lapse, before ordering again."
+    },
+    "organisationPanel": {
+      "title": "Orders",
+      "none": "No orders for this organisation.",
+      "addresses": "Delivery addresses",
+      "approvalAbove": "Orders wait for approval above",
+      "approvalAboveHelp": "In euros, with VAT. Empty: no order waits.",
+      "approvalSave": "Save",
+      "approvalSaved": "Approval amount saved",
+      "approvalFailed": "Could not save the approval amount",
+      "approvalAboveIs": "Orders above {amount} wait for an approver."
+    },
+    "promotions": {
+      "title": "Promotions",
+      "intro": "Discounts the shop gives by itself while they run, or with a code at checkout. A customer gets the automatic promotion that takes most off each product; a code adds to it only when it combines, otherwise the larger of the two applies.",
+      "new": "New promotion",
+      "empty": "No promotions yet",
+      "columns": {
+        "name": "Name",
+        "gives": "Gives",
+        "trigger": "Applies",
+        "state": "State",
+        "orders": "Orders"
+      },
+      "kinds": {
+        "percent": "Percentage off",
+        "amount": "Amount off the order",
+        "free-shipping": "Free shipping"
+      },
+      "triggers": {
+        "automatic": "Automatically",
+        "code": "With a code"
+      },
+      "scopes": {
+        "all": "All products",
+        "categories": "Some categories",
+        "skus": "Some SKUs"
+      },
+      "states": {
+        "scheduled": "Scheduled",
+        "running": "Running",
+        "ended": "Ended"
+      },
+      "percentOff": "{percent}% off",
+      "amountOff": "{amount} off",
+      "codesIssued": "Codes issued",
+      "created": "Made",
+      "lockedHelp": "This promotion has started: only its end can change, so the prices and orders it gave stay as they were.",
+      "fields": {
+        "name": "Name",
+        "nameHelp": "Customers see it in the cart and on their invoice.",
+        "trigger": "Applies",
+        "kind": "Gives",
+        "percent": "Percentage off",
+        "amount": "Amount off (incl. VAT)",
+        "amountHelp": "Split over the products in the order it applies to, in proportion to their price.",
+        "scope": "For",
+        "categories": "Categories",
+        "skus": "SKUs",
+        "skusHelp": "Separated by commas.",
+        "minimum": "Minimum (incl. VAT)",
+        "minimumHelp": "What the products it is for must cost together. Empty: no minimum.",
+        "startsAt": "Starts",
+        "endsAt": "Ends",
+        "endsAtHelp": "Empty: until you end it.",
+        "combines": "Combines with automatic promotions",
+        "combinesHelp": "Off: the customer gets the larger of the code and the automatic promotions."
+      },
+      "save": "Save",
+      "made": "Promotion made",
+      "saved": "Promotion saved",
+      "end": "End now",
+      "endTitle": "End {name} now?",
+      "endDescription": "It stops applying at once, and its codes stop working. This cannot be undone.",
+      "ended": "Promotion ended",
+      "delete": "Delete",
+      "deleteTitle": "Delete {name}?",
+      "deleteDescription": "It has not started, so nothing used it yet.",
+      "deleted": "Promotion deleted",
+      "actionFailed": "That did not work",
+      "codes": "Codes",
+      "codesHelp": "A random code is 10 characters. Only a fingerprint of a code is kept, so it is shown once, now: copy or download it before you leave this page.",
+      "codeShared": "One code for many customers",
+      "codeSingle": "Codes that each work once",
+      "codeUses": "Uses",
+      "codeCount": "How many codes",
+      "issue": "Issue codes",
+      "codesDone": "Codes issued",
+      "shownOnce": "These codes are shown only now.",
+      "copy": "Copy",
+      "copied": "Codes copied",
+      "download": "Download CSV",
+      "doneWithCodes": "I have saved them",
+      "codeText": "Its own text (optional)",
+      "codeTextHelp": "4 to 32 letters and digits, such as SUMMER25. Empty: a random code."
+    }
+  }
+}

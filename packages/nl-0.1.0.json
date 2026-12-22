@@ -1,0 +1,121 @@
+{
+  "format": 3,
+  "name": "nl",
+  "version": "0.1.0",
+  "shade": "^0.1.0-next.0",
+  "description": "Dutch address lookup (PDOK) and company lookup (KvK), each switched on separately.",
+  "capabilities": {
+    "http": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "GET /address (public, cached 300 s)",
+        "GET /status (public, cached 300 s)",
+        "POST /company/get (account)",
+        "POST /company/search (account)"
+      ]
+    },
+    "kv": {
+      "need": "required",
+      "params": {
+        "data": {
+          "personal": "none",
+          "purpose": "Answers of PDOK and KvK kept for a short while (a postcode and house number with their street and town, a company with its address), so the same question is asked once"
+        }
+      },
+      "lines": []
+    },
+    "network": {
+      "need": "required",
+      "params": {
+        "hosts": [
+          "api.kvk.nl",
+          "api.pdok.nl"
+        ]
+      },
+      "lines": [
+        "api.kvk.nl",
+        "api.pdok.nl"
+      ]
+    },
+    "accounts": {
+      "need": "optional",
+      "params": {},
+      "lines": [
+        "route POST /company/get",
+        "route POST /company/search"
+      ]
+    }
+  },
+  "uses": [],
+  "bundled": [],
+  "dashPlaces": {},
+  "changelog": [
+    {
+      "version": "0.1.0",
+      "notes": "Not released yet.\n\n- The first release (batch NL1, 19 November 2026), for SHADE `^0.1.0`. PDOK address lookup and KvK company lookup, each\n  off until an admin switches it on, as public routes (`/api/v1/account/nl/*`), calls for the plugins that require it\n  (`NL_CALLS` in `./shared`) and `lookupAddressInBrowser` for a page's script. The KvK key is a secret setting, with a\n  daily limit on its queries.\n- The starter components **Dutch address lookup** and **Dutch company lookup** for the website editor (batch NL1b), sharing\n  session-kept states with the shop's cart. Needs SHADE's `kept: 'session'` state."
+    }
+  ],
+  "files": [
+    {
+      "path": "dash/locales/en.json",
+      "hash": "66468112c8f07f2a332084eb2d69d713db7f0aafb6bf66054094637c32c6a017",
+      "size": 1483
+    },
+    {
+      "path": "dash/locales/nl.json",
+      "hash": "888f83f5cc4e1369b1f7a0d1cd1ca94dbfa61b9936e40a9bd0770b0030c1c1de",
+      "size": 1516
+    },
+    {
+      "path": "locales/en.json",
+      "hash": "4366eb9180e9fcc8d31794c562579bbdc2a7a4d405a2fe2752588181a2b4749b",
+      "size": 2124
+    },
+    {
+      "path": "locales/nl.json",
+      "hash": "fecfe98aff551e5b9c3831b33db17335dc4a1bb7db044a226e0b2beaea608062",
+      "size": 2060
+    },
+    {
+      "path": "module.mjs",
+      "hash": "7a68574bc7f893bd491595069bd2d6b16d0a0ef31f1ad2442ebcde295d00297c",
+      "size": 105782
+    },
+    {
+      "path": "shared/calls.ts",
+      "hash": "413903ba949bb5bc05d4a4c7e9b5160431f41b1d11903ddf3d84f325e6bc6d4f",
+      "size": 1627
+    },
+    {
+      "path": "shared/client.ts",
+      "hash": "0d9e88483c0df73d4a900633d16fe20b4e13fe34ec30cb9488bbfface498af5f",
+      "size": 1639
+    },
+    {
+      "path": "shared/index.ts",
+      "hash": "93a9df0fb610128efd6c2838db0a5f5aff9fe1dc90ebac4cbfa519df13f92d7e",
+      "size": 137
+    },
+    {
+      "path": "shared/nl.ts",
+      "hash": "3fd4f66ff9b1c7281706947b1332103e6f56cfc5a8f70fc48cb19bae908174aa",
+      "size": 1817
+    },
+    {
+      "path": "shared/routes.ts",
+      "hash": "6843fbe728ee8ade7a09c66e2dbac28de8ddfd497b89482af62fa98723764c69",
+      "size": 1381
+    },
+    {
+      "path": "shared/settings.ts",
+      "hash": "3a9e561f6599d0e4fc55d6032860d0e9c02b5ed330e150e516206bca1b4e466f",
+      "size": 1222
+    }
+  ],
+  "kind": "package",
+  "signature": {
+    "key": "main",
+    "value": "aQKHBO5k6w8oj0+QIUfudrvF0d0HpyQui9QD4LBYctQ4+YoLpVUN42Y7x41NTap+dAl6N0hLmjxWdEY/4cK6BQ=="
+  }
+}

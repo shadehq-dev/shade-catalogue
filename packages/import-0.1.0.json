@@ -1,0 +1,111 @@
+{
+  "format": 3,
+  "name": "import",
+  "version": "0.1.0",
+  "shade": "^0.1.0-next.0",
+  "description": "Imports a CSV or JSON file into a collection as drafts, after a check of every row, and exports a collection as CSV.",
+  "capabilities": {
+    "http": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "GET /collection (session)",
+        "GET /export.csv (session)",
+        "GET /imports/:id (session)",
+        "GET /imports/:id/problems.csv (session)",
+        "POST /check (session)",
+        "POST /imports (session)"
+      ]
+    },
+    "queue": {
+      "need": "required",
+      "params": {
+        "data": {
+          "personal": "none",
+          "purpose": "import.privacy.batches"
+        },
+        "queues": {
+          "batch": {
+            "backoffMs": 30000,
+            "concurrency": 1,
+            "retries": 5,
+            "timeoutMs": 55000
+          }
+        }
+      },
+      "lines": [
+        "batch"
+      ]
+    }
+  },
+  "uses": [],
+  "bundled": [],
+  "dashPlaces": {},
+  "files": [
+    {
+      "path": "dash-dist/chunks/chunk-JLFLL73Q.mjs",
+      "hash": "de11d2af2ded4017460112715da219fa386801aa389661a03338fb3aaf237abb",
+      "size": 3780
+    },
+    {
+      "path": "dash-dist/dash/CollectionPage.mjs",
+      "hash": "4db7ab875c59012d94c449e65a89613598b5759696cdee7b833bdf2e1bd1c9d6",
+      "size": 94599
+    },
+    {
+      "path": "dash-dist/dash/ResultPage.mjs",
+      "hash": "eea54f9c2c3097c2ed634a103f6eeede00cc8718f38e6e7e160cdd3a45a50164",
+      "size": 5243
+    },
+    {
+      "path": "dash-dist/style.css",
+      "hash": "4bacbfd67212e651148a7aa8f7d6519afb986d77044a0c8fdb0abdf35bb3ea4a",
+      "size": 6404
+    },
+    {
+      "path": "dash/locales/en.json",
+      "hash": "399e5d38630cd70e935093e756e7c71abb238f4f5194bf2f6f331eff4de3dee5",
+      "size": 5200
+    },
+    {
+      "path": "dash/locales/nl.json",
+      "hash": "b24b52e6e8f35ae9d425bf61bf53fa165733e385bbaf227fb4e238896e1d2d3a",
+      "size": 5640
+    },
+    {
+      "path": "migrations/0000_import.sql",
+      "hash": "aa22dd819db94e4b05d4596e24a9bd7db26c09ee8f80bad0a4e3d4bccd79e353",
+      "size": 1281
+    },
+    {
+      "path": "migrations/meta/_journal.json",
+      "hash": "81c4e1cb34750dc2b3ea70735d3be99c47358b293a490c94ec4f1c8fdf3c979e",
+      "size": 200
+    },
+    {
+      "path": "migrations/meta/0000_snapshot.json",
+      "hash": "23376503386cacef9cea782133015154fcbe4be664b3c25c4c712fcc71004e7a",
+      "size": 5524
+    },
+    {
+      "path": "module.mjs",
+      "hash": "118ce6da3f02ea6f18b0ecbea48edb4d3c59553721d21c25ce24f27158a34c05",
+      "size": 36292
+    },
+    {
+      "path": "shared/actions.ts",
+      "hash": "5a5c757cd7f9445a6b9523b5b210a2b1ae76869693ddceac98dc3f8748b009c0",
+      "size": 600
+    },
+    {
+      "path": "shared/import.ts",
+      "hash": "6c0c23ce28ec47fa432a33bdaaed673e22637c630db4e04004512dca737fb608",
+      "size": 4359
+    }
+  ],
+  "kind": "package",
+  "signature": {
+    "key": "main",
+    "value": "bFovx9RpGBSZ01rYxHfPX5DtgVolI0K6WDQUfoMbd+7YQqx9CgGIm8P8ssyqGpvjHuWg83rgVoLcO0AKSCawBg=="
+  }
+}

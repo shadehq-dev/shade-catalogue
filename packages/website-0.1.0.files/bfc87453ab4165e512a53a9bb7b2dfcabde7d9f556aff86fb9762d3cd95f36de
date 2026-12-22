@@ -1,0 +1,1839 @@
+{
+  "website": {
+    "plugin": {
+      "title": "Website",
+      "description": "Pages, navigation, a footer, posts, a theme, redirects and previews, and the site's builds."
+    },
+    "settings": {
+      "previewUrl": "Preview address",
+      "previewUrlHelp": "Where the site's preview server answers, without trailing slash: previews of pages, the theme and the layout come from there. Often the same as the Site URL. Empty: no live preview.",
+      "buildHookUrl": "Build hook URL",
+      "buildHookUrlHelp": "Called with every rebuild of the site, after publishing (Coolify's webhook, or the site runner's /rebuild). Empty: the site is not rebuilt automatically."
+    },
+    "sidebar": {
+      "group": "Site",
+      "redirects": "Redirects",
+      "theme": "Theme",
+      "builds": "Builds",
+      "styles": "Site styles",
+      "components": "Components",
+      "parts": "Header and footer"
+    },
+    "widgets": {
+      "pages": "Pages",
+      "builds": "The site",
+      "pending": "Waiting to be published",
+      "pendingDescription": "{count} page with changes that are not live yet. | {count} pages with changes that are not live yet.",
+      "pendingEmpty": "Everything that was edited is live.",
+      "recent": "Recently edited",
+      "recentEmptyTitle": "No pages yet",
+      "recentEmptyDescription": "Create the first page to get started.",
+      "newPage": "New page",
+      "changes": "Changes",
+      "draft": "Draft"
+    },
+    "panels": {
+      "accessibility": "Accessibility",
+      "notChecked": "Checked when the page is published: errors stop the publish, warnings show here.",
+      "checked": "Checked when it was last published, {when}.",
+      "none": "No warnings.",
+      "warnings": "{count} warning | {count} warnings",
+      "editor": "Visual editor",
+      "editorHelp": "See the page as the site shows it, at each screen width, and build it from elements: add, arrange and change headings, text, images, links and the sections around them.",
+      "openEditor": "Open in the visual editor"
+    },
+    "builds": {
+      "title": "Builds",
+      "intro": "Every rebuild of the site, newest first: why it was asked for, and what the builder reported back.",
+      "reasons": "Why"
+    },
+    "theme": {
+      "title": "Theme",
+      "lead": "The site's colours, fonts, sizes and corner radii, with the home page beside them following every change. Saving keeps them as a draft; the site shows them once you publish.",
+      "saved": "Theme draft saved",
+      "saveFailed": "Could not save the theme",
+      "published": "Theme published",
+      "publishFailed": "The theme couldn't be published",
+      "history": "History",
+      "restore": {
+        "title": "Restore this version?",
+        "description": "Your unsaved changes are replaced by the restored version. Save first to keep them in the history.",
+        "confirm": "Restore anyway"
+      },
+      "changes": {
+        "paths": {
+          "colors": {
+            "primary": "Primary colour",
+            "primaryContrast": "Text on primary",
+            "secondary": "Secondary colour",
+            "accent": "Accent colour",
+            "background": "Background colour",
+            "surface": "Surface colour",
+            "text": "Text colour",
+            "muted": "Muted text colour",
+            "border": "Border colour"
+          },
+          "darkColors": "Dark colours",
+          "defaultMode": "Starting mode",
+          "fonts": {
+            "heading": "Heading font",
+            "body": "Body font",
+            "mono": "Monospace font"
+          },
+          "typeScale": {
+            "base": "Base font size",
+            "ratio": "Type scale ratio"
+          },
+          "spacingUnit": "Spacing unit",
+          "radius": "Corner radius",
+          "containerWidth": "Container width",
+          "webFonts": "Web fonts"
+        },
+        "dark": {
+          "primary": "Primary colour (dark)",
+          "primaryContrast": "Text on primary (dark)",
+          "secondary": "Secondary colour (dark)",
+          "accent": "Accent colour (dark)",
+          "background": "Background colour (dark)",
+          "surface": "Surface colour (dark)",
+          "text": "Text colour (dark)",
+          "muted": "Muted text colour (dark)",
+          "border": "Border colour (dark)"
+        }
+      },
+      "conflict": {
+        "title": "Someone else changed the theme meanwhile",
+        "description": "Your changes are not saved, so theirs are not lost. Reload to see the theme as it is now; your changes here go.",
+        "reload": "Reload the theme"
+      },
+      "reset": {
+        "button": "Reset to defaults",
+        "title": "Reset the theme to its defaults?",
+        "description": "All colours, fonts and sizes go back to the defaults. Nothing is saved until you click Save.",
+        "confirm": "Reset"
+      },
+      "colors": {
+        "title": "Colours",
+        "pick": "Pick {name} colour",
+        "primary": "Primary",
+        "primaryContrast": "Text on primary",
+        "secondary": "Secondary",
+        "accent": "Accent",
+        "background": "Background",
+        "surface": "Surface",
+        "text": "Text",
+        "muted": "Muted text",
+        "border": "Border"
+      },
+      "dark": {
+        "title": "Dark mode",
+        "description": "Colours for visitors whose device is set to dark, or who press a mode switch on the site (Add element → Interactive → Light and dark). Fonts and sizes stay the same.",
+        "on": "Give the site dark colours",
+        "pick": "Pick dark {name} colour",
+        "start": {
+          "label": "Start in",
+          "description": "The mode a visitor sees first. A mode switch on the site still changes it, and their choice is remembered on their device.",
+          "system": "Their device's setting",
+          "light": "Light",
+          "dark": "Dark"
+        }
+      },
+      "fonts": {
+        "title": "Fonts",
+        "description": "CSS font stacks. To use a web font, put its family name first, e.g. \"Inter\", system-ui, sans-serif.",
+        "heading": "Headings",
+        "body": "Body",
+        "mono": "Monospace"
+      },
+      "sizing": {
+        "title": "Sizing",
+        "baseFontSize": "Base font size",
+        "typeScaleRatio": "Type scale ratio",
+        "spacingUnit": "Spacing unit",
+        "radius": "Corner radius",
+        "containerWidth": "Container width"
+      },
+      "preview": {
+        "unavailable": "No preview",
+        "expired": "The preview link expired: open the screen again to see changes.",
+        "failed": "The site could not show the page.",
+        "light": "Light",
+        "dark": "Dark",
+        "mode": "Preview colours"
+      },
+      "webFonts": {
+        "title": "Web fonts",
+        "description": "Upload .woff2 files in the media library and give each a family name; then use that name in the fonts above, e.g. \"Inter\", system-ui, sans-serif. The site serves the files itself. Check that the font's licence allows use on a website.",
+        "family": "Family",
+        "weight": "Weight",
+        "style": "Style",
+        "add": "Add a web font",
+        "remove": "Remove {family}",
+        "weights": {
+          "variable": "All weights",
+          "normal": "Regular",
+          "bold": "Bold"
+        },
+        "styles": {
+          "normal": "Upright",
+          "italic": "Italic"
+        },
+        "google": {
+          "family": "Import from Google Fonts",
+          "help": "The family's name as Google Fonts lists it. SHADE downloads its files once into the media library; the site serves them itself, so visitors never contact Google. Google Fonts are free to use on a website (OFL or Apache licence).",
+          "italic": "With italics",
+          "import": "Import",
+          "imported": "{family} is imported",
+          "use": "Use \"{family}\" in the fonts above, then save the theme.",
+          "failed": "The font could not be imported"
+        }
+      },
+      "narrow": "The live preview of the theme appears from 1024 pixels wide, for example a tablet held sideways.",
+      "unsaved": "Unsaved changes",
+      "contrast": {
+        "text": "Text",
+        "primary": "Text on primary",
+        "muted": "Muted text",
+        "levels": {
+          "AAA": "AAA",
+          "AA": "AA",
+          "low": "too low"
+        }
+      }
+    },
+    "redirects": {
+      "title": "Redirects",
+      "new": "New redirect",
+      "search": "Search paths…",
+      "intro": "Old addresses that send visitors on. Renamed pages add theirs when published.",
+      "empty": "No redirects.",
+      "saved": "Redirect saved",
+      "saveFailed": "Could not save the redirect",
+      "siteWillRebuild": "The site will rebuild.",
+      "removeTitle": "Remove the redirect of {from}?",
+      "removeLabel": "Remove the redirect of {from}",
+      "removeFailed": "Could not remove the redirect",
+      "editTitle": "Edit the redirect of {from}",
+      "editLabel": "Edit the redirect of {from}",
+      "noteHelp": "Optional: why it exists, for other editors.",
+      "offline": "No page here",
+      "offlineHelp": "No published page lives at this address, so visitors end on the not-found page. Publish the page again or change the target.",
+      "fromHelp": "The old address, a path on this site.",
+      "toHelp": "A path on this site or a full web address.",
+      "columns": {
+        "from": "From",
+        "to": "To",
+        "status": "Type",
+        "source": "Made by",
+        "created": "Created",
+        "note": "Note"
+      },
+      "status": {
+        "301": "Moved for good (301)",
+        "302": "For now (302)"
+      },
+      "source": {
+        "manual": "An editor",
+        "page": "Renamed page",
+        "item": "Moved item page",
+        "package": "Module switched off"
+      },
+      "fromPlaceholder": "/old-page",
+      "toPlaceholder": "/new-page",
+      "removed": "Redirect of {from} removed",
+      "removeDescription": "Visitors of this address get the not-found page once the site has rebuilt, unless a page lives there.",
+      "noMatches": "Nothing matches “{query}”",
+      "clearSearch": "Clear the search"
+    },
+    "buildState": {
+      "pending": "Building…",
+      "sent": "Sent to the builder",
+      "failed": "Build hook failed",
+      "none": "Not built yet",
+      "rebuildNow": "Rebuild now",
+      "requested": "Rebuild requested",
+      "requestFailed": "Could not start a rebuild",
+      "log": "Recent builds",
+      "empty": "No builds yet.",
+      "built": "Site up to date",
+      "buildFailed": "Build failed",
+      "emptyHelp": "A build starts when a page is published, once the module’s Build hook URL is set (Modules → Website → Settings).",
+      "openModules": "Open the module settings",
+      "clearCache": "Clear cache now",
+      "cacheCleared": "Clearing every cache now",
+      "clearFailed": "Could not clear the caches",
+      "noCaches": "No CDN caches are set",
+      "noCachesHelp": "Nothing was cleared. Add a cache under Settings › CDN caches.",
+      "openCaches": "Open CDN caches"
+    },
+    "siteWillRebuild": "The site will rebuild.",
+    "common": {
+      "save": "Save",
+      "cancel": "Cancel",
+      "remove": "Remove",
+      "untitled": "Untitled"
+    },
+    "editor": {
+      "title": "{page} in the visual editor",
+      "untitled": "Untitled page",
+      "canvas": "The page as the site shows it",
+      "fullWidth": "Full width",
+      "width": "Screen width",
+      "mode": "Colour mode",
+      "modes": {
+        "visitor": "As the visitor has it",
+        "light": "Light",
+        "dark": "Dark"
+      },
+      "openForm": "Edit in the form",
+      "path": "Where the selected part is",
+      "nothingSelected": "Click a part of the page to select it.",
+      "unavailable": "The page can't be shown here",
+      "expired": "The link to the page expired. Reload this screen to show it again.",
+      "failed": "The site could not show the latest version of the page. Check that the site's preview server is running, then reload this screen.",
+      "add": "Add element",
+      "undo": "Undo (Ctrl+Z)",
+      "redo": "Redo (Ctrl+Shift+Z)",
+      "cannotDoThat": "That can't be done here",
+      "copied": "{count} element copied | {count} elements copied",
+      "nothingToPaste": "Copy one or more elements first, then paste them here.",
+      "saved": "Page saved as a new draft. Publish it from its form when it is ready.",
+      "saveFailed": "The page could not be saved",
+      "conflict": {
+        "title": "Someone else saved this page or the site's styles meanwhile",
+        "description": "Your changes are not saved, so theirs are not lost. Reload to see the page and its styles as they are now; your unsaved changes here go.",
+        "reload": "Reload the page"
+      },
+      "componentConflict": {
+        "title": "Someone else saved this component or the site's styles meanwhile",
+        "description": "Your changes are not saved, so theirs are not lost. Reload to see the component and its styles as they are now; your unsaved changes here go.",
+        "reload": "Reload the component"
+      },
+      "reload": {
+        "title": "Reload the page?",
+        "description": "Your changes here are not saved and will be lost.",
+        "confirm": "Reload and lose my changes"
+      },
+      "structure": {
+        "title": "Elements on this page",
+        "empty": "This page is empty. Add an element to start, such as a section.",
+        "fold": "Hide what is inside",
+        "unfold": "Show what is inside",
+        "keys": "Drag an element to move it, or use Alt with the arrow keys. In the list, the arrow keys go up and down, Left and Right fold and unfold, Home and End go to the first and the last. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste; Ctrl+D duplicates; Delete removes; Ctrl+Z undoes; Ctrl+S saves.",
+        "unfoldAll": "Show everything",
+        "foldAll": "Fold everything",
+        "help": "Keyboard and mouse"
+      },
+      "noPlace": "There is no place for that here. Select an element that may hold it, or one it may follow.",
+      "language": "Language of the text",
+      "picker": {
+        "description": "It goes inside the selected element when that may hold it, else after it.",
+        "search": "Search elements…",
+        "none": "Nothing fits here. Select another element first.",
+        "groups": {
+          "layout": "Layout",
+          "text": "Text",
+          "media": "Media",
+          "actions": "Links and buttons",
+          "widgets": "Interactive",
+          "data": "Data",
+          "components": "Components"
+        }
+      },
+      "elements": {
+        "section": "Section",
+        "box": "Box",
+        "header": "Header",
+        "footer": "Footer",
+        "article": "Article",
+        "aside": "Side note",
+        "heading": "Heading",
+        "paragraph": "Paragraph",
+        "text": "Text",
+        "quote": "Quote",
+        "list": "List",
+        "listItem": "List item",
+        "bold": "Bold text",
+        "image": "Image",
+        "link": "Link",
+        "button": "Button",
+        "if": "Show if",
+        "each": "Repeat for each",
+        "serverIsland": "Part per visitor",
+        "clientIsland": "Interactive part",
+        "slot": "Slot",
+        "embed": "Embedded HTML",
+        "code": "Code",
+        "codeBlock": "Code block",
+        "descriptionList": "Description list",
+        "table": "Table",
+        "figure": "Image with caption",
+        "icon": "Icon",
+        "disclosure": "Show and hide",
+        "accordion": "Accordion",
+        "tabs": "Tabs",
+        "dialog": "Dialog",
+        "modeSwitch": "Light and dark",
+        "pauseMotion": "Pause animations",
+        "video": "Video"
+      },
+      "words": {
+        "heading": "Heading",
+        "paragraph": "Text",
+        "text": "Text",
+        "quote": "Quote",
+        "list": "Item",
+        "listItem": "Item",
+        "bold": "Bold",
+        "link": "Link",
+        "button": "Button",
+        "if": "Shown when the condition holds",
+        "each": "Item",
+        "else": "Shown otherwise",
+        "empty": "Nothing here yet",
+        "serverIsland": "Welcome back, ",
+        "clientIsland": "Show more",
+        "slot": "What a use puts here",
+        "embed": "Your HTML here",
+        "code": "code",
+        "codeBlock": "code",
+        "descriptionList": "Term",
+        "table": "Cell",
+        "figure": "Caption",
+        "disclosure": "More",
+        "accordion": "Question",
+        "tabs": "Tab",
+        "dialog": "Open"
+      },
+      "tags": {
+        "section": "Section",
+        "div": "Box",
+        "header": "Header",
+        "footer": "Footer",
+        "article": "Article",
+        "aside": "Side note",
+        "nav": "Navigation",
+        "main": "Main content",
+        "h1": "Heading 1",
+        "h2": "Heading 2",
+        "h3": "Heading 3",
+        "h4": "Heading 4",
+        "h5": "Heading 5",
+        "h6": "Heading 6",
+        "p": "Paragraph",
+        "blockquote": "Quote",
+        "ul": "List",
+        "ol": "Numbered list",
+        "li": "List item",
+        "strong": "Bold",
+        "em": "Emphasis",
+        "span": "Span",
+        "small": "Small print",
+        "mark": "Highlight",
+        "img": "Image",
+        "a": "Link",
+        "button": "Button",
+        "figure": "Figure",
+        "figcaption": "Caption",
+        "video": "Video"
+      },
+      "attributes": {
+        "href": "Link",
+        "target": "Opens in",
+        "rel": "Relation",
+        "src": "Image",
+        "alt": "Description for screen readers",
+        "type": "Type",
+        "id": "Anchor (id)",
+        "title": "Tooltip",
+        "aria-label": "Name for screen readers",
+        "aria-hidden": "Decorative (hidden from screen readers)",
+        "width": "Width",
+        "height": "Height",
+        "loading": "Loading",
+        "cite": "Source address",
+        "start": "Starts at",
+        "reversed": "Counts down",
+        "disabled": "Disabled",
+        "name": "Name",
+        "value": "Value",
+        "role": "Read out when it changes",
+        "aria-current": "Mark as current (page, step…)",
+        "video_src": "Video",
+        "aria-pressed": "Pressed (a toggle button)",
+        "controls": "Show controls",
+        "muted": "Muted",
+        "loop": "Play again at the end",
+        "autoplay": "Play on its own (muted only)",
+        "preload": "Load before playing",
+        "poster": "Image before it plays",
+        "playsinline": "Play in the page on phones",
+        "audio_src": "Audio",
+        "source_src": "File",
+        "track_src": "Captions (WebVTT)",
+        "hreflang": "Language of the linked page",
+        "download": "Download instead of opening",
+        "decoding": "Image decoding",
+        "sizes": "Image sizes (sizes)"
+      },
+      "settings": {
+        "title": "Settings",
+        "tag": "Element",
+        "none": "None",
+        "text": "Text",
+        "several": "Several elements are selected. Select one to change its settings.",
+        "nothing": "Select an element to change its settings.",
+        "tab": "Settings",
+        "list": "Selected: one part of the condition or the list. What you add now goes here.",
+        "orAddress": "Or an address (https://…)",
+        "address": "Address of {name}",
+        "accessibility": "Accessibility",
+        "advanced": "Advanced",
+        "translated": "Translated per language"
+      },
+      "smallest": "Smallest screen · {width}px",
+      "back": "Pages",
+      "unsaved": "Unsaved changes",
+      "lists": {
+        "if": {
+          "then": "When it holds",
+          "else": "Otherwise"
+        },
+        "each": {
+          "children": "For each item",
+          "empty": "When there are none"
+        }
+      },
+      "backComponents": "Components",
+      "makeComponent": "Make a component",
+      "makeHelp": "The selected elements become a component in the library, and a use of it takes their place here. Other pages can then use it too.",
+      "made": "Made the component {component}",
+      "madeDropped": "Animations that name elements inside and outside the selection could not move and were removed: {animations}",
+      "makeFailed": "The component could not be made",
+      "slot": "Slot: {name}",
+      "componentSaved": "Component saved",
+      "componentSettings": "Component settings",
+      "closePanel": "Close",
+      "backParts": "Header and footer",
+      "resizeStructure": "Width of the elements list",
+      "resizeSettings": "Width of the settings panel",
+      "menu": {
+        "open": "Actions for {name}",
+        "duplicate": "Duplicate",
+        "copy": "Copy",
+        "cut": "Cut",
+        "paste": "Paste",
+        "moveUp": "Move up",
+        "moveDown": "Move down",
+        "moveOut": "Move out",
+        "moveIn": "Move in",
+        "delete": "Delete",
+        "more": "More"
+      },
+      "help": {
+        "aria-hidden": "Screen readers skip it and everything in it. Show its words somewhere visible on the page too, and keep links, buttons and fields out of it."
+      },
+      "values": {
+        "target": {
+          "_self": "Same tab",
+          "_blank": "New tab"
+        },
+        "type": {
+          "button": "Button",
+          "submit": "Submit",
+          "reset": "Reset"
+        }
+      },
+      "duplicatePage": "Duplicate page",
+      "duplicatePageHelp": "Makes a new unpublished page with this page's content, styles and texts in every language.",
+      "duplicateTitle": "Title of the copy",
+      "duplicateSlug": "Address of the copy",
+      "duplicateSlugHelp": "Leave empty to add \"-copy\" to the address, in every language that has its own.",
+      "duplicatedPage": "The page was duplicated",
+      "duplicatePageFailed": "The page could not be duplicated"
+    },
+    "styles": {
+      "tab": "Style",
+      "styling": "What you style",
+      "ownStyles": "This element",
+      "ownHint": "Changes apply to this element only.",
+      "classHint": "Changes apply to every element with this class, on every page.",
+      "addClass": "Add a class, or type a new name",
+      "removeClass": "Take the class {name} off this element",
+      "className": "Class name",
+      "containerType": {
+        "label": "Container for container queries",
+        "hint": "Lets styles depend on this element's width",
+        "none": "No",
+        "inline-size": "By its width",
+        "size": "By its width and height"
+      },
+      "where": "Changes apply at: {where}. Pick another screen width above the page to style it there.",
+      "base": "All screens",
+      "state": "State",
+      "part": "Part",
+      "states": {
+        "none": "Normal",
+        "hover": "Under the pointer",
+        "focus": "Focused",
+        "focus-visible": "Focused by keyboard",
+        "active": "Pressed",
+        "checked": "Checked, or holding a checked one",
+        "selected": "Selected (a tab)",
+        "expanded": "Open (a menu's button)",
+        "current": "The page shown (a link)",
+        "disabled": "Disabled"
+      },
+      "pseudo": {
+        "none": "The element itself",
+        "before": "Before its content (::before)",
+        "after": "After its content (::after)",
+        "placeholder": "Placeholder text",
+        "marker": "List marker"
+      },
+      "condition": {
+        "label": "Condition",
+        "none": "No condition: the screen width above the page",
+        "forced-colors": "High contrast (forced colours)",
+        "reduced-motion": "Reduced motion",
+        "supports": "When the browser supports a feature",
+        "forced-colorsHint": "For visitors with high contrast or other forced colours (Windows). The canvas shows these rules, but not the system colours the browser puts in place of the site's: check them in Windows' contrast themes.",
+        "reduced-motionHint": "For visitors who ask for less motion. The canvas shows these rules as if they did.",
+        "property": "Property to test",
+        "value": "Value to test",
+        "not": "When the browser doesn't support it",
+        "testHint": "Pick a property and a value to test first; the browser uses these styles only when it takes them.",
+        "island": "While {state} is {is}",
+        "islandHint": "For while the island's state {state} is {is}: the canvas shows these rules only while the island is so."
+      },
+      "search": "Find a property",
+      "groups": {
+        "layout": "Layout",
+        "flex": "Flex and alignment",
+        "grid": "Grid",
+        "size": "Size",
+        "spacing": "Spacing",
+        "position": "Position",
+        "typography": "Text",
+        "background": "Background",
+        "border": "Border",
+        "effects": "Effects",
+        "mask": "Mask",
+        "forms": "Forms",
+        "columns": "Text columns",
+        "scroll": "Scrolling"
+      },
+      "origin": {
+        "theClass": "class {name}",
+        "ownStyles": "this element",
+        "ownShort": "This element",
+        "inherited": "{value}, set at {from}. A value here takes its place.",
+        "elsewhere": "{value}, from {from}.",
+        "overridden": "Set here, but {value} from {from} wins. Change it there, or style this screen on the element itself."
+      },
+      "clear": "Clear {property} here",
+      "kind": "Kind of value",
+      "kinds": {
+        "list": "Several values",
+        "axis": "About an axis",
+        "keyword": "Keyword",
+        "length": "Fixed",
+        "calc": "Calc (size ± size)",
+        "number": "Number",
+        "color": "Colour",
+        "var": "Variable",
+        "fluid": "Fluid (grows with the screen)",
+        "font": "Fonts",
+        "angle": "Angle",
+        "time": "Time",
+        "shadow": "Shadow",
+        "image": "Image",
+        "gradient": "Linear gradient",
+        "radial-gradient": "Radial gradient",
+        "tracks": "Tracks",
+        "placement": "Lines",
+        "ratio": "Ratio",
+        "string": "Text",
+        "areas": "Named areas",
+        "area": "Area",
+        "filter": "Filters",
+        "clip": "Shape",
+        "state-number": "The island's number"
+      },
+      "stateNumber": {
+        "state": "Number it follows",
+        "min": "From",
+        "max": "To",
+        "rest": "Before it runs",
+        "hint": "Follows one of the island's numbers, kept between the two ends. Before the island runs, and in the editor, it shows its value before it runs."
+      },
+      "unit": "unit",
+      "variable": "variable",
+      "ownColour": "A colour of its own",
+      "pickColour": "Pick a colour",
+      "fluid": {
+        "smallest": "On the smallest screen",
+        "largest": "On the largest screen"
+      },
+      "fontsHint": "Inter, system-ui, sans-serif",
+      "image": {
+        "media": "From the media library",
+        "path": "An address on the site"
+      },
+      "gradient": {
+        "angle": "Angle in degrees",
+        "stop": "Colour {number}",
+        "at": "Colour {number} at",
+        "unit": "Colour {number}: unit",
+        "add": "Add a colour",
+        "repeating": "Repeat the colours",
+        "shape": "Shape",
+        "shapes": {
+          "circle": "Circle",
+          "ellipse": "Ellipse"
+        },
+        "size": "Reaches",
+        "sizes": {
+          "closest-side": "The closest side",
+          "closest-corner": "The closest corner",
+          "farthest-side": "The farthest side",
+          "farthest-corner": "The farthest corner"
+        },
+        "x": "Centre across (%)",
+        "y": "Centre down (%)",
+        "followsPointer": "Follows the pointer",
+        "followsPointerHelp": "The centre moves with a mouse over the element the Motion tab follows the pointer over. It rests at the place below on touch screens, for keyboard users and for visitors who ask for less motion.",
+        "restX": "Rests across (%)",
+        "restY": "Rests down (%)"
+      },
+      "calc": {
+        "first": "first size",
+        "operator": "plus or minus",
+        "plus": "plus",
+        "minus": "minus",
+        "second": "second size"
+      },
+      "shadow": {
+        "x": "Across",
+        "y": "Down",
+        "blur": "Blur",
+        "spread": "Spread",
+        "color": "Shadow colour",
+        "inset": "Inside",
+        "add": "Add a shadow"
+      },
+      "tracks": {
+        "repeat": "Repeat",
+        "once": "As listed",
+        "times": "{times} times",
+        "track": "Track {number}",
+        "length": "Size",
+        "keyword": "Choice",
+        "minmax": "Between two sizes",
+        "min": "At least",
+        "max": "At most",
+        "add": "Add a track"
+      },
+      "placement": {
+        "start": "From line",
+        "end": "To line",
+        "span": "Spans"
+      },
+      "ratio": {
+        "width": "Width",
+        "height": "Height"
+      },
+      "item": "{label}, value {number}",
+      "addItem": "Add a value",
+      "remove": "Remove",
+      "areas": {
+        "cell": "{label}: row {row}, column {column}",
+        "hint": "Name the cells an area covers; each area forms a rectangle. Leave a cell empty for none.",
+        "addRow": "Add a row",
+        "removeRow": "Remove the last row",
+        "addColumn": "Add a column",
+        "removeColumn": "Remove the last column"
+      },
+      "filter": {
+        "names": {
+          "blur": "Blur",
+          "brightness": "Brightness",
+          "contrast": "Contrast",
+          "grayscale": "Grayscale",
+          "invert": "Invert",
+          "opacity": "Opacity",
+          "saturate": "Saturation",
+          "sepia": "Sepia",
+          "hue-rotate": "Turn the colours",
+          "drop-shadow": "Drop shadow"
+        },
+        "function": "{label}: filter {number}",
+        "amount": "Amount",
+        "amountHint": "1 is 100%",
+        "add": "Add a filter"
+      },
+      "clip": {
+        "shape": "Shape",
+        "shapes": {
+          "inset": "Rectangle",
+          "circle": "Circle",
+          "ellipse": "Ellipse",
+          "polygon": "Polygon"
+        },
+        "sides": {
+          "top": "From the top",
+          "right": "From the right",
+          "bottom": "From the bottom",
+          "left": "From the left"
+        },
+        "round": "Rounded corners",
+        "radius": "Radius",
+        "rx": "Radius across",
+        "ry": "Radius down",
+        "radii": {
+          "length": "A size",
+          "closest-side": "To the closest side",
+          "farthest-side": "To the farthest side"
+        },
+        "centre": {
+          "x": "Centre across",
+          "y": "Centre down"
+        },
+        "point": {
+          "x": "Point {number} across",
+          "y": "Point {number} down"
+        },
+        "addPoint": "Add a point"
+      },
+      "properties": {
+        "display": "Display",
+        "box-sizing": "Box sizing",
+        "overflow": "Overflow",
+        "visibility": "Visibility",
+        "flex-direction": "Direction",
+        "flex-wrap": "Wrap",
+        "flex-grow": "Grow",
+        "flex-shrink": "Shrink",
+        "flex-basis": "Basis",
+        "order": "Order",
+        "justify-content": "Justify content",
+        "align-items": "Align items",
+        "align-content": "Align content",
+        "align-self": "Align self",
+        "justify-items": "Justify items",
+        "justify-self": "Justify self",
+        "row-gap": "Row gap",
+        "column-gap": "Column gap",
+        "grid-template-columns": "Columns",
+        "grid-template-rows": "Rows",
+        "grid-auto-flow": "Auto flow",
+        "grid-column": "Column",
+        "grid-row": "Row",
+        "width": "Width",
+        "height": "Height",
+        "min-width": "Min width",
+        "min-height": "Min height",
+        "max-width": "Max width",
+        "max-height": "Max height",
+        "aspect-ratio": "Aspect ratio",
+        "object-fit": "Fit",
+        "object-position": "Position in its box",
+        "margin-top": "Margin top",
+        "margin-right": "Margin right",
+        "margin-bottom": "Margin bottom",
+        "margin-left": "Margin left",
+        "padding-top": "Padding top",
+        "padding-right": "Padding right",
+        "padding-bottom": "Padding bottom",
+        "padding-left": "Padding left",
+        "position": "Position",
+        "top": "Top",
+        "right": "Right",
+        "bottom": "Bottom",
+        "left": "Left",
+        "z-index": "Stack order",
+        "font-family": "Font",
+        "font-size": "Size",
+        "font-weight": "Weight",
+        "font-style": "Style",
+        "line-height": "Line height",
+        "letter-spacing": "Letter spacing",
+        "color": "Colour",
+        "text-stroke-width": "Text outline",
+        "text-stroke-color": "Text outline colour",
+        "text-align": "Align",
+        "text-transform": "Capitals",
+        "text-decoration-line": "Decoration",
+        "text-decoration-color": "Decoration colour",
+        "text-decoration-style": "Decoration style",
+        "text-decoration-thickness": "Decoration thickness",
+        "text-underline-offset": "Underline offset",
+        "text-wrap": "Wrap",
+        "white-space": "White space",
+        "word-break": "Word break",
+        "overflow-wrap": "Break long words",
+        "list-style-type": "List marker",
+        "content": "Content",
+        "background-color": "Colour",
+        "background-image": "Image or gradient",
+        "background-size": "Size",
+        "background-position": "Position",
+        "background-repeat": "Repeat",
+        "border-top-width": "Top width",
+        "border-right-width": "Right width",
+        "border-bottom-width": "Bottom width",
+        "border-left-width": "Left width",
+        "border-top-style": "Top style",
+        "border-right-style": "Right style",
+        "border-bottom-style": "Bottom style",
+        "border-left-style": "Left style",
+        "border-top-color": "Top colour",
+        "border-right-color": "Right colour",
+        "border-bottom-color": "Bottom colour",
+        "border-left-color": "Left colour",
+        "border-top-left-radius": "Top left radius",
+        "border-top-right-radius": "Top right radius",
+        "border-bottom-right-radius": "Bottom right radius",
+        "border-bottom-left-radius": "Bottom left radius",
+        "outline-width": "Outline width",
+        "outline-style": "Outline style",
+        "outline-color": "Outline colour",
+        "outline-offset": "Outline offset",
+        "opacity": "Opacity",
+        "box-shadow": "Shadow",
+        "rotate": "Rotate",
+        "scale": "Scale",
+        "translate": "Move",
+        "transition-property": "Transition of",
+        "transition-duration": "Transition duration",
+        "transition-timing-function": "Transition easing",
+        "transition-delay": "Transition delay",
+        "cursor": "Cursor",
+        "pointer-events": "Reacts to the pointer",
+        "user-select": "Text selection",
+        "accent-color": "Accent colour",
+        "resize": "Resizable by the visitor",
+        "overflow-x": "Overflow (horizontal)",
+        "overflow-y": "Overflow (vertical)",
+        "grid-template-areas": "Areas",
+        "grid-area": "Area",
+        "column-count": "Number of columns",
+        "column-width": "Column width",
+        "column-rule-width": "Line width",
+        "column-rule-style": "Line style",
+        "column-rule-color": "Line colour",
+        "scroll-snap-type": "Snap",
+        "scroll-snap-align": "Snap to",
+        "scroll-padding-top": "Snap margin top",
+        "scroll-padding-right": "Snap margin right",
+        "scroll-padding-bottom": "Snap margin bottom",
+        "scroll-padding-left": "Snap margin left",
+        "text-shadow": "Text shadow",
+        "transform-origin": "Transform origin",
+        "perspective": "Perspective",
+        "perspective-origin": "Perspective origin",
+        "transform-style": "Children in 3D",
+        "backface-visibility": "Back side",
+        "filter": "Filter",
+        "backdrop-filter": "Backdrop filter",
+        "mix-blend-mode": "Blend",
+        "clip-path": "Clip to a shape",
+        "mask-image": "Mask gradient",
+        "mask-size": "Mask size",
+        "mask-position": "Mask position",
+        "mask-repeat": "Mask repeat",
+        "scroll-margin-top": "Anchor offset top",
+        "scroll-margin-right": "Anchor offset right",
+        "scroll-margin-bottom": "Anchor offset bottom",
+        "scroll-margin-left": "Anchor offset left"
+      },
+      "notSet": "Not set",
+      "classSearch": "Find a class, or type a new name",
+      "siteStyles": "Variables, breakpoints and container queries of the site",
+      "editing": "{source} · {where} · {state}",
+      "moreStates": "More states",
+      "onlySet": "Only properties with a value",
+      "statesShort": {
+        "none": "Normal",
+        "hover": "Hover",
+        "focus": "Focus",
+        "active": "Pressed"
+      },
+      "sides": {
+        "top": "Top",
+        "right": "Right",
+        "bottom": "Bottom",
+        "left": "Left",
+        "topLeft": "Top left",
+        "topRight": "Top right",
+        "bottomRight": "Bottom right",
+        "bottomLeft": "Bottom left",
+        "row": "Rows",
+        "column": "Columns",
+        "link": "{label}: the same on every side"
+      },
+      "sideSets": {
+        "margin": "Margin",
+        "padding": "Padding",
+        "inset": "Offsets",
+        "scroll-padding": "Snap margin",
+        "border-width": "Border width",
+        "border-style": "Border style",
+        "border-color": "Border colour",
+        "radius": "Corner radius",
+        "gap": "Gap",
+        "scroll-margin": "Anchor offset"
+      }
+    },
+    "siteStyles": {
+      "title": "Site styles",
+      "intro": "What the visual editor's Style panel builds on: the screen widths where styles change, container queries, and the site's variables (colours, sizes, fonts, corner radii, shadows and numbers). Changes go live when a page is next published.",
+      "unavailable": "The site's styles could not be read, so they can't be changed here now",
+      "cannot": "That can't be done",
+      "saved": "Site styles saved. They go live when a page is next published.",
+      "saveFailed": "The site styles could not be saved",
+      "conflict": {
+        "title": "Someone else changed the site's styles meanwhile",
+        "description": "Your changes are not saved, so theirs are not lost. Reload to see the styles as they are now; your changes here go.",
+        "reload": "Reload the styles"
+      },
+      "stillUsed": "{what} is still used, so it was not removed. Change these first:",
+      "remove": "Remove {name}",
+      "uses": {
+        "class": "the class {name}",
+        "variable": "the variable {name}",
+        "local": "an element's own styles on the page {page}"
+      },
+      "base": {
+        "title": "Starting point",
+        "description": "Which screens styles start from: breakpoints change them for smaller screens (desktop first) or for larger ones (mobile first).",
+        "desktop-first": "Desktop first",
+        "mobile-first": "Mobile first",
+        "locked": "Styles are set at breakpoints, so the starting point can no longer be switched: switching would turn what each breakpoint means around. Clear those styles first to switch.",
+        "lockedShort": "Locked: styles are set at breakpoints"
+      },
+      "breakpoints": {
+        "title": "Breakpoints",
+        "description": {
+          "desktop-first": "Screen widths where styles change, for this width and narrower. The editor previews each one.",
+          "mobile-first": "Screen widths where styles change, for this width and wider. The editor previews each one."
+        },
+        "name": "Name",
+        "width": "Width in pixels",
+        "add": "Add breakpoint"
+      },
+      "containers": {
+        "title": "Container queries",
+        "description": "Styles that depend on the width of a box rather than the screen: a card in a narrow column and in a wide grid. A query is on a class that is a container.",
+        "name": "Name",
+        "class": "Container class",
+        "minWidth": "From width (px)",
+        "maxWidth": "To width (px)",
+        "add": "Add container query",
+        "none": "No class is a container yet. Make one in the visual editor: select an element, pick its class in Style, and choose \"Container for container queries\".",
+        "openEditor": "Open the visual editor"
+      },
+      "theme": {
+        "title": "Theme",
+        "description": "The theme's colours, fonts and sizes are the site's first variables. They are changed on the Theme screen.",
+        "open": "Change them on the Theme screen"
+      },
+      "variables": {
+        "description": "Variables used in styles: change one here and everything using it follows.",
+        "collectionName": "Collection name",
+        "dark": "Dark mode",
+        "label": "Name",
+        "name": "Name in CSS",
+        "type": "Type",
+        "add": "Add variable"
+      },
+      "collections": {
+        "title": "New collection",
+        "description": "Variables are kept in collections; with a dark mode, each variable has a light and a dark value.",
+        "add": "Add collection"
+      },
+      "modes": {
+        "light": "Light",
+        "dark": "Dark"
+      },
+      "types": {
+        "color": "Colour",
+        "size": "Size",
+        "font": "Font",
+        "radius": "Corner radius",
+        "shadow": "Shadow",
+        "number": "Number"
+      }
+    },
+    "data": {
+      "tab": "Data",
+      "shows": "Shows",
+      "fixed": "Fixed",
+      "fromData": "From data",
+      "fixedHelp": "The words are typed in the Settings tab, in each language.",
+      "formula": "Formula",
+      "formulaFor": "Formula for {name}",
+      "formulaPlaceholder": "For example entry.title",
+      "suggestions": "Suggestions",
+      "showsNow": "Shows now:",
+      "nothing": "(nothing)",
+      "noValueYet": "No value to show yet: there are no published items to try it with.",
+      "picker": "What you can use here",
+      "nothingToBind": "None of this element's settings can come from data.",
+      "ifHelp": "What this holds is on the page only when the condition holds. Otherwise it is left out of the page entirely, not hidden.",
+      "condition": "Condition",
+      "alwaysShown": "No condition yet: what this holds is always shown.",
+      "otherwise": "Show something otherwise",
+      "eachHelp": "What this holds is repeated for each item, filled with that item's data.",
+      "source": "Items from",
+      "itemName": "Name of each item",
+      "itemNameHelp": "Inside, read an item's fields with this name: {name}.title.",
+      "key": "What tells the items apart",
+      "none": "Show something when there are no items",
+      "change": "Change",
+      "bind": "Take {name} from data",
+      "serverIslandHelp": "This part is made for each visitor when the page is opened, so it can greet someone who is signed in (visitor.signedIn, visitor.name, visitor.email). Everything else on the page stays the same for everyone.",
+      "clientIslandHelp": "This part responds in the visitor's browser: it keeps values (below), and the buttons, fields and forms inside it change them, go to an address, send a form or call a module.",
+      "state": "Values it keeps",
+      "stateHelp": "Each value starts as set here when the page opens, and lives in the visitor's browser until they leave. Read one by its name, such as state.count.",
+      "stateType": "Type of {name}",
+      "stateTypes": {
+        "boolean": "On or off",
+        "text": "Text",
+        "number": "Number",
+        "list": "List",
+        "searchResults": "Search results",
+        "answer": "A route's answer",
+        "account": "Who is signed in",
+        "socket": "What a socket says"
+      },
+      "startsOn": "Starts on",
+      "kept": "Keep in the browser",
+      "keptHelp": "It stays when the visitor goes to another page or comes back later, and every part of the site with a kept value of this name and type shares it, such as a cart.",
+      "answerOf": "The route whose answer it keeps",
+      "answerHelp": "It is empty until the route answers. Call the route from an element's actions and choose this value to keep its answer.",
+      "firstValue": "First value of {name}",
+      "listStartsEmpty": "A list starts empty.",
+      "options": "Fixed options",
+      "optionsPlaceholder": "site, all-modules",
+      "range": "Range",
+      "rangeFrom": "{name} from",
+      "rangeTo": "{name} to",
+      "forStyles": "For styles; never kept",
+      "newState": "New value",
+      "newStateType": "Type of the new value",
+      "addState": "Add",
+      "removeState": "Remove {name}",
+      "actionsTitle": "What it does",
+      "events": {
+        "click": "When it is clicked",
+        "change": "When it changes",
+        "input": "When something is typed",
+        "submit": "When it is sent",
+        "keydown": "When a key is pressed",
+        "load": "When the part starts"
+      },
+      "actions": {
+        "toggleState": "Switch a value on or off",
+        "setState": "Set a value",
+        "navigate": "Go to an address",
+        "submitForm": "Submit a form in this part",
+        "searchSite": "Search the site",
+        "callRoute": "Call a module",
+        "playInteraction": "Play an animation",
+        "account": "Use the account",
+        "copyText": "Copy to the clipboard",
+        "listenSocket": "Listen to a socket",
+        "sendSocket": "Send on a socket"
+      },
+      "addAction": "Add an action…",
+      "addActionTo": "Add an action: {event}",
+      "removeAction": "Remove this action",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "whichState": "Which value",
+      "newValue": "New value",
+      "address": "Address",
+      "whichForm": "Which form",
+      "searchFor": "Search for",
+      "searchResults": "Put the results in",
+      "searchResultsHelp": "A value of the type Search results. Repeat over it to show each result's title, address and excerpt. Results only appear on the published site.",
+      "whichRoute": "Which route",
+      "routePath": "Address of the route",
+      "routePathHelp": "Fill in a part such as :id, for example /items/42.",
+      "sends": "Sends {name}",
+      "sendsInAddress": "Sends {name} in the address",
+      "fieldName": {
+        "query": "Name of a field to send in the address",
+        "body": "Name of a field to send"
+      },
+      "addField": {
+        "query": "Add to the address",
+        "body": "Add field"
+      },
+      "sendsForm": "Sends a form",
+      "sendsFormHelp": "Its fields by name, as Send to a form does, with what keeps bots out and the consent text the visitor ticked.",
+      "sendsNoForm": "No form",
+      "sendsThisForm": "The form it is on or in",
+      "sendsFormNamed": "The form {form}",
+      "keepsAnswer": "Keeps the answer in",
+      "keepsAnswerHelp": "What the route answers goes in this value, which the island's elements then show.",
+      "noAnswerState": "To keep what it answers, add a value of the type A route's answer for this route.",
+      "callStatus": "Says how it went in",
+      "callStatusHelp": "A text value: sending, then done, refused, busy or failed. When it is not done, the actions after it don't run.",
+      "once": "Never twice",
+      "onceHelp": "Sends a key with the call, so a visitor clicking twice or trying again after a failure never does it twice: for a route that takes one, such as checking out.",
+      "repeat": "Asks again",
+      "repeatHelp": "After it went well, the call is made again every few seconds while the condition holds, for two minutes at most: a payment being processed.",
+      "repeatEvery": "Every how many seconds (2 to 60)",
+      "repeatWhile": "While",
+      "repeatRealtime": "And as soon as it changes",
+      "repeatRealtimeHelp": "For a route that says when its answer changes (realtime updates): asks again at once, so the seconds above are only a safety net, such as 30.",
+      "nowhere": "Nowhere",
+      "whichKey": "Which key",
+      "anyKey": "Any key",
+      "space": "Space",
+      "templateNote": "This page is the template for every item of {collection}: entry is the item it is shown for. The values shown are its newest published item's.",
+      "whichAnimation": "Which animation",
+      "accountStateHelp": "Starts as nothing. The account action fills it with the visitor's name and email once they sign in; read them with state.user.name or state.user.email (with a fallback, as they may be nothing).",
+      "accountHelp": "A step of the visitor's account on this site. Only SHADE's own account routes are reached, and the page never sees a password or an email link's code.",
+      "accountStep": "Which step",
+      "accountSteps": {
+        "session": "Read who is signed in (also on load)",
+        "signIn": "Sign in",
+        "signUp": "Sign up",
+        "signOut": "Sign out",
+        "forgotPassword": "Send a link to choose a new password",
+        "resetPassword": "Save the new password",
+        "confirm": "Confirm the email address",
+        "deleteAccount": "Delete the account",
+        "downloadData": "Download my data"
+      },
+      "accountFields": "It sends the form's fields named {fields}.",
+      "accountForm": "Form",
+      "accountStatus": "How it went",
+      "accountStatusHelp": "A text value that says how the step went: signedIn, signedOut, checkEmail, linkSent, confirmed, passwordChanged, deleted, downloaded, or wrong, notConfirmed, exists, tooShort, tooMany, linkExpired, unavailable, failed. Opened from an email link, reading who is signed in says confirmLink or resetLink.",
+      "accountAccount": "Who is signed in",
+      "accountAccountHelp": "A value that keeps the signed-in visitor's name and email.",
+      "accountNoAccount": "Don't keep it",
+      "copyWhat": "Text to copy",
+      "copyStatus": "Say how it went in",
+      "copyStatusHelp": "A text value: copied, or failed when the browser refuses. Show a message from it.",
+      "copyNoStatus": "Nowhere",
+      "noneBound": "Nothing here comes from data yet.",
+      "unbind": "Stop taking {name} from data",
+      "addBinding": "Add a value from data",
+      "keptShort": "Keep",
+      "accountStateShort": "The signed-in visitor (state.{name}.name, .email), or nothing.",
+      "socketStateShort": "What the socket says (state.{name}.status, .count, .type); closed until the page runs.",
+      "socketListens": "Listens to the socket {path} of {plugin} into state.{state}, and runs {count} action(s) after each message.",
+      "socketSends": "Sends a {type} message on the socket of state.{state}.",
+      "socketCodeOnly": "A starter component gives this action; it is changed in the component's code, and can be removed here."
+    },
+    "components": {
+      "title": "Components",
+      "intro": "The site's own building blocks: made of elements like a page, with properties that each use fills in, slots where a use puts its own content, and variants. Pages use them from the visual editor. A change shows on every page that uses one once the site is next built.",
+      "new": "New component",
+      "newHelp": "Give it a name; you then build it in the visual editor.",
+      "label": "Name",
+      "name": "Name in code",
+      "nameHelp": "Lowercase words with dashes, such as price-card. It can't be changed later.",
+      "nameRule": "Use lowercase letters, digits and dashes, starting with a letter",
+      "nameTaken": "Use lowercase letters, digits and dashes, and a name no component has yet",
+      "create": "Make it",
+      "createFailed": "The component could not be made",
+      "empty": "No components yet",
+      "emptyHelp": "Make one here, or select elements in the visual editor and choose \"Make a component\".",
+      "counts": "{props} properties · {slots} slots · {variants} variants",
+      "edit": "Edit",
+      "view": "View",
+      "stillUsed": "{component} is still used, so it is not removed",
+      "usePage": "The page {page}",
+      "usePart": "The header or footer {part}",
+      "useComponent": "The component {component}",
+      "removed": "Removed {component}",
+      "removeFailed": "The component could not be removed",
+      "remove": {
+        "button": "Remove",
+        "title": "Remove {component}?",
+        "description": "No page uses it. It and its own styles are removed from the library.",
+        "confirm": "Remove"
+      }
+    },
+    "starters": {
+      "title": "Starter components",
+      "intro": "Ready-made components to start from. Add one and it joins the library above as an ordinary component: change its elements, properties and looks as you like. Its looks are classes named after it, on the Site styles screen.",
+      "introRead": "Ready-made components an admin can add to the library.",
+      "add": "Add",
+      "addNamed": "Add {component}",
+      "inLibrary": "In the library",
+      "fromModule": "From {plugin}",
+      "added": "Added {component} to the library",
+      "addFailed": "Could not add the starter component",
+      "sourceTitle": "Add {component}",
+      "sourceHelp": "Choose the data it shows. Each page that uses it then picks how many items, and in what order. To show other data too, add it again for that data.",
+      "pickHelp": "Choose what it shows. It is drawn from that item as it is published, in each language. To show another one too, add it again for that one.",
+      "noPicks": "There is nothing to choose: everything it can show has its component already, or nothing is published yet.",
+      "source": "Data",
+      "noSources": "The site has no data to show yet: add a collection with a public API first.",
+      "help": {
+        "section": "A band of the page that holds any content, optionally on a surface.",
+        "spacer": "Empty space between parts of a page: small, medium or large.",
+        "columns": "Content side by side, as many columns as fit; one column on small screens.",
+        "grid": "Items in rows of two, three or four; one per row on small screens.",
+        "text": "Rich text at a comfortable reading width, boxed or at full width.",
+        "hero": "The opening of a page: a headline, text, buttons and an image, centred or split.",
+        "call-to-action": "A headline with buttons that asks the visitor to act: a card, a banner or one row.",
+        "feature-item": "One feature: a title, a sentence and an optional icon. Features holds these.",
+        "features": "A headline and a grid of features. Adds Feature too.",
+        "faq-item": "One question that opens to show its answer. FAQ holds these.",
+        "faq": "A headline and questions that open to show their answers. Adds Question too.",
+        "download": "A file to download, with its title and a description.",
+        "list": "A list of items from your data, such as the newest posts, each linking to its page.",
+        "cards": "Cards of items from your data, with their image and summary.",
+        "account": "Greets signed-in visitors and links to their account; invites others to sign in.",
+        "search": "A search box with its results: titles, links and the text around what matched. Works on the published site.",
+        "form": "One of your forms from Forms, built from its fields. Visitors' answers arrive under Form submissions.",
+        "language-switcher": "Links to this page in the site's other languages, each named in its own language. Shows nothing on a site in one language."
+      }
+    },
+    "componentPanel": {
+      "label": "Name of the component",
+      "props": "Properties",
+      "propsHelp": "What each use of the component fills in. Its elements show one with a formula in the Data tab, such as props.title.",
+      "types": {
+        "text": "Text",
+        "richtext": "Rich text",
+        "number": "Number",
+        "toggle": "On or off",
+        "choice": "Choice",
+        "link": "Link",
+        "image": "Image",
+        "source": "Items of a data source",
+        "class": "Style class"
+      },
+      "removeProp": "Remove {name}",
+      "propLabel": "Name of {name} in the editor",
+      "propType": "Type of {name}",
+      "choices": "Choices of {name}",
+      "choicesHint": "Choices, separated by commas",
+      "required": "Each use must fill it in",
+      "default": "Default of {name}",
+      "defaultOn": "On by default",
+      "noDefault": "No default",
+      "newProp": "New property",
+      "newPropType": "Type of the new property",
+      "propertyRule": "A name such as title or imageAlt, not used yet",
+      "add": "Add",
+      "slots": "Slots",
+      "slotsHelp": "Where a use puts its own content. Place one with Add element → Slot; name it here.",
+      "variants": "Variants",
+      "variantsHelp": "Other looks of the component: each adds classes to its outer elements. A use picks one.",
+      "removeVariant": "Remove {name}",
+      "variantLabel": "Name of {name} in the editor",
+      "variantClasses": "Classes it adds",
+      "newVariant": "New variant",
+      "variantRule": "Lowercase words with dashes, not used yet",
+      "defaultVariant": "Default variant",
+      "noDefaultVariant": "None",
+      "source": "The data source of {name}",
+      "sourcePick": "Choose the data source its items come from",
+      "requiredShort": "Required",
+      "labelShort": "Label"
+    },
+    "instance": {
+      "help": "A use of {component}. Fill in its properties here; its elements are changed on the Components screen.",
+      "builtinHelp": "{component}, built into SHADE. Fill in its properties here.",
+      "missing": "The component {name} is no longer in the library",
+      "variant": "Variant",
+      "defaultVariant": "The default",
+      "useDefault": "The default",
+      "linkHelp": "An address on the site or https://…",
+      "richtextHelp": "{label} shows the component's default, or comes from data (Data tab).",
+      "classes": "Classes",
+      "classesHelp": "The site's style classes, on its outermost element.",
+      "noClasses": "No classes",
+      "fold": {
+        "default": "Below 48rem (768 px), the default",
+        "never": "Never: the menu always shows",
+        "below": "Below {name} ({width} px)",
+        "atAndBelow": "At and below {name} ({width} px)",
+        "missing": "{id}: not one of the site's breakpoints"
+      },
+      "parts": "Classes of its parts",
+      "partsHelp": "The site's style classes on its inner elements: a tab, a button."
+    },
+    "embed": {
+      "help": "HTML for what no element or component covers, such as a map or a booking widget. Scripts, event handlers and script links are refused when you save, and the rest is cleaned when the page is shown.",
+      "locked": "Only someone who may embed HTML changes this. You can save the page with it as it is.",
+      "html": "HTML",
+      "limit": "At most {count} characters."
+    },
+    "locks": {
+      "title": "Locks",
+      "help": "Builders and content editors can't change what is locked here. Designers can.",
+      "structure": "Keep in place",
+      "structureHelp": "It can't be moved or removed, and nothing is added to it or taken out of it.",
+      "styles": "Keep styles",
+      "stylesHelp": "Its classes, its own styles and its animations stay as they are.",
+      "properties": "Lock these settings",
+      "nothingKept": "None",
+      "locked": "Locked",
+      "fields": {
+        "tag": "Element type",
+        "attributes": "All attributes",
+        "events": "What it does when used",
+        "value": "Text",
+        "component": "Component",
+        "variant": "Variant",
+        "props": "All properties",
+        "condition": "Condition",
+        "source": "What it repeats over",
+        "item": "Item name",
+        "index": "Position name",
+        "key": "Key",
+        "name": "Slot name",
+        "render": "Where it runs",
+        "state": "Values",
+        "html": "HTML"
+      },
+      "role": {
+        "build": "Builder: add and arrange components",
+        "content": "Content editor: texts, media and properties"
+      },
+      "problems": {
+        "add": "Only a builder or a designer adds to a page.",
+        "addElement": "A builder adds components from the library, not elements.",
+        "addLocked": "This part of the page is locked: nothing can be added to it.",
+        "remove": "Only a builder or a designer removes parts of a page.",
+        "removeElement": "A builder removes components, not elements.",
+        "removeLocked": "This part of the page is locked: it stays where it is.",
+        "move": "Only a builder or a designer moves parts of a page.",
+        "moveLocked": "Only components that aren't locked move, and not out of or into a locked part.",
+        "locks": "Only a designer sets or lifts locks.",
+        "fieldLocked": "{field} is locked.",
+        "designOnly": "Only a designer changes {field}.",
+        "binding": "Only a designer binds a value to data or changes a binding."
+      },
+      "attribute": "Attribute: {name}",
+      "property": "Property: {name}"
+    },
+    "motion": {
+      "tab": "Motion",
+      "help": "Animations this element starts or moves. They play on the published site; Preview plays one here.",
+      "add": "Add an animation…",
+      "none": "No animations yet.",
+      "presets": {
+        "fadeIn": "Fade in",
+        "slideUp": "Slide up",
+        "slideIn": "Slide in from the side",
+        "grow": "Grow",
+        "spin": "Spin",
+        "blurIn": "Blur in"
+      },
+      "triggers": {
+        "inView": "When it comes into view",
+        "load": "When the page opens",
+        "hover": "While the pointer is on it",
+        "click": "When it is clicked",
+        "scrollProgress": "With the scroll",
+        "action": "When an action plays it",
+        "pointer": "Follow the pointer"
+      },
+      "leave": {
+        "label": "When the pointer leaves",
+        "stay": "The light stays where it was",
+        "rest": "The light goes back to its rest"
+      },
+      "pointerHelp": "Gradients that follow the pointer, on this element or inside it, move with a mouse or pen. On touch screens, for keyboard users and for visitors who ask for less motion they stay at their rest, so nothing is lost.",
+      "reduced": {
+        "opacity": "Fade only, no movement",
+        "end": "Show the end at once",
+        "skip": "Don't play"
+      },
+      "directionNormal": "Forwards",
+      "directionAlternate": "Forwards, then back",
+      "notAnimated": "Not animated",
+      "name": "Name of the animation",
+      "preview": "Preview on the page",
+      "remove": "Remove this animation",
+      "trigger": "Starts",
+      "threshold": "How much must be in view (%)",
+      "once": "Only the first time",
+      "toggle": "A second click plays it back",
+      "scrollStart": "From (% of the scroll)",
+      "scrollEnd": "To (% of the scroll)",
+      "actionHelp": "An interactive part plays it with the action Play an animation, named {id}.",
+      "targets": "Animates",
+      "removeTarget": "Stop animating {name}",
+      "pick": "Pick in the structure",
+      "pickDone": "Done picking",
+      "from": "From",
+      "to": "To",
+      "parts": {
+        "opacity": "Opacity (0–1)",
+        "translateX": "Move across (px)",
+        "translateY": "Move down (px)",
+        "translateZ": "Move closer (px)",
+        "scale": "Size (1 is normal)",
+        "rotate": "Turn (degrees)",
+        "rotateX": "Tilt (degrees)",
+        "rotateY": "Swing (degrees)",
+        "blur": "Blur (px)",
+        "color": "Text colour",
+        "backgroundColor": "Background"
+      },
+      "duration": "Duration (ms)",
+      "delay": "Delay (ms)",
+      "easing": "Easing",
+      "repeat": "Times played (1–10)",
+      "forever": "Repeat forever",
+      "foreverPause": "It starts by itself, so the page needs a \"Pause animations\" button (Add element → Interactive). Visitors who ask for less motion never see it.",
+      "direction": "Direction",
+      "steps": "This animation has several steps. Change it through the API or an AI assistant.",
+      "screens": "Plays on",
+      "base": "Base",
+      "reducedMotion": "For visitors who ask for less motion",
+      "cannotPreview": "This animation can't be previewed: check what it says above.",
+      "addPart": "Add a property",
+      "removePart": "Stop animating {part}"
+    },
+    "history": {
+      "title": "History",
+      "help": "Every save of the page, newest first. Pick one to see what changed since, outlined on the page.",
+      "saved": "Saved",
+      "draft": "draft",
+      "live": "live",
+      "changesSince": "Changed since this version",
+      "same": "Nothing on the page changed since.",
+      "more": "And {count} more changes.",
+      "styles": "Styles and animations are the site's, not the page's: they aren't in versions.",
+      "show": "Show on the page",
+      "backToDraft": "Back to the draft",
+      "restore": "Restore this version",
+      "restoreTitle": "Restore this version?",
+      "restoreDescription": "It becomes the page's draft. The draft you have now stays in the history.",
+      "restoreDescriptionUnsaved": "It becomes the page's draft. Your unsaved changes here go, and they can't be undone.",
+      "restored": "Version restored as the draft",
+      "cannotRestore": "The version couldn't be restored",
+      "cannotRead": "The version couldn't be read",
+      "showingTitle": "You're looking at an earlier version",
+      "showingDescription": "Nothing can be changed while it shows. Restore it from History to work on it.",
+      "kinds": {
+        "added": "Added",
+        "removed": "Removed",
+        "moved": "Moved",
+        "changed": "Changed"
+      },
+      "nodes": {
+        "text": "Text",
+        "if": "Show if",
+        "each": "Repeat",
+        "island": "Interactive part",
+        "embed": "Embedded HTML",
+        "slot": "Slot",
+        "component": "Component",
+        "element": "Element"
+      }
+    },
+    "a11y": {
+      "title": "Accessibility",
+      "help": "The check a publish runs, on the page as it is now. Errors stop a publish; warnings don't. Click one to select its element.",
+      "check": "Check the page",
+      "refused": "The page wasn't published",
+      "published": "Published, with accessibility warnings",
+      "publishedHelp": "Warnings don't stop a publish. Fix them when you can: click one to select its element.",
+      "none": "No problems found.",
+      "errors": "{count} error | {count} errors",
+      "warnings": "{count} warning | {count} warnings",
+      "timeout": "The check took too long. Make the page smaller, or try again.",
+      "failed": "The check couldn't run. The error log says why.",
+      "cannotCheck": "The page couldn't be checked",
+      "part": {
+        "help": "The check a publish runs, on this header or footer as it is now, around an empty page. Errors stop a publish; warnings don't. Click one to select its element.",
+        "check": "Check it",
+        "refused": "It wasn't published",
+        "timeout": "The check took too long. Make it smaller, or try again.",
+        "cannotCheck": "It couldn't be checked"
+      }
+    },
+    "seo": {
+      "title": "Search engines",
+      "help": "What search engines would show that looks like a mistake, from the page's saved settings. Warnings never stop a publish.",
+      "none": "Nothing for search engines to warn about.",
+      "rules": {
+        "seo-description": "No meta description: search engines show the site's description, or words they pick from the page. Add one in the page's settings.",
+        "seo-duplicate-title": "Another page has the same title in search results ({pages}): give each page its own.",
+        "seo-noindex": "Hidden from search engines: once published, it stays out of search results. Turn it off unless that is meant.",
+        "seo-canonical-elsewhere": "The canonical address is another page ({path}): search engines show that one instead of this one.",
+        "seo-canonical-other-site": "The canonical address is on another site ({host}): search engines show that page instead of this one."
+      }
+    },
+    "publish": {
+      "publish": "Publish",
+      "published": "Page published",
+      "failed": "The page couldn't be published",
+      "publishChanges": "Publish changes",
+      "upToDate": "Published",
+      "saveFirst": "Save your latest changes first",
+      "inConflict": "Someone else saved meanwhile: reload the page before publishing"
+    },
+    "parts": {
+      "title": "Header and footer",
+      "intro": "The header and footer around the site's pages, built in the visual editor like a page. One header and one footer are the defaults: every page shows them unless it picks another, or none, in its settings under Header and footer. The menu, the footer's columns, the social links and the copyright stay on the Navigation and Footer screens.",
+      "empty": "No header or footer yet",
+      "emptyHelp": "Start from SHADE's header and footer, then change them as you like.",
+      "start": "Start from SHADE's header and footer",
+      "started": "The header and footer are made and published",
+      "startFailed": "The header and footer could not be made",
+      "headers": "Headers",
+      "footers": "Footers",
+      "header": "Header",
+      "footer": "Footer",
+      "newHeader": "New header",
+      "newFooter": "New footer",
+      "newHelp": "Give it a name; you then build it in the visual editor.",
+      "name": "Name",
+      "kind": "Kind",
+      "create": "Make it",
+      "createFailed": "It could not be made",
+      "noHeader": "No header yet: pages show none.",
+      "noFooter": "No footer yet: pages show none.",
+      "default": "Default",
+      "notPublished": "Not published",
+      "changed": "Unpublished changes",
+      "edit": "Edit",
+      "view": "View",
+      "makeDefault": "Make default",
+      "madeDefault": "{part} is the default now",
+      "defaultFailed": "It could not be made the default",
+      "removed": "Removed {part}",
+      "removeFailed": "It could not be removed",
+      "remove": {
+        "button": "Remove",
+        "title": "Remove {part}?",
+        "description": "It is removed with its own styles. One that pages pick is not removed: pick another for them first.",
+        "confirm": "Remove"
+      },
+      "published": "Published"
+    },
+    "builtins": {
+      "disclosure": {
+        "label": "Show and hide",
+        "props": {
+          "summary": "Summary",
+          "open": "Open at first"
+        },
+        "slots": {
+          "content": "Content"
+        },
+        "parts": {
+          "summary": "Its summary (the line clicked)",
+          "content": "What it opens"
+        }
+      },
+      "accordion": {
+        "label": "Accordion",
+        "props": {
+          "exclusive": "One open at a time"
+        },
+        "slots": {
+          "items": "Items"
+        }
+      },
+      "dialog": {
+        "label": "Dialog",
+        "props": {
+          "label": "Button text",
+          "title": "Title",
+          "closeLabel": "Close button text",
+          "level": "Title level"
+        },
+        "slots": {
+          "content": "Content"
+        },
+        "parts": {
+          "button": "Its button",
+          "dialog": "The dialog",
+          "title": "The dialog's title",
+          "close": "The close button",
+          "body": "The dialog's content"
+        }
+      },
+      "tabs": {
+        "label": "Tabs",
+        "props": {
+          "label": "Name for screen readers"
+        },
+        "slots": {
+          "tabs": "Tabs"
+        },
+        "parts": {
+          "list": "The row of tabs",
+          "tab": "Each tab",
+          "panel": "Each panel"
+        }
+      },
+      "tab": {
+        "label": "Tab",
+        "props": {
+          "label": "Tab name"
+        },
+        "slots": {
+          "content": "Content"
+        }
+      },
+      "menu": {
+        "label": "Menu",
+        "props": {
+          "label": "Button text",
+          "icon": "Icon before its label (Lucide name, such as globe)"
+        },
+        "slots": {
+          "items": "Items"
+        },
+        "parts": {
+          "button": "Its button",
+          "list": "The list that opens",
+          "item": "Each link"
+        }
+      },
+      "menu-item": {
+        "label": "Menu item",
+        "props": {
+          "label": "Text",
+          "link": "Link",
+          "language": "Its language (hreflang and lang, such as en)",
+          "current": "The page shown (aria-current)"
+        }
+      },
+      "skip-link": {
+        "label": "Skip link",
+        "props": {
+          "label": "Text",
+          "target": "Target id"
+        }
+      },
+      "icon": {
+        "label": "Icon",
+        "props": {
+          "name": "Icon name (Lucide)",
+          "label": "Name for screen readers"
+        }
+      },
+      "navigation": {
+        "label": "Navigation",
+        "props": {
+          "label": "Name for screen readers",
+          "toggleLabel": "Menu button text",
+          "foldAt": "Where the menu folds"
+        },
+        "slots": {
+          "items": "Items"
+        },
+        "parts": {
+          "toggle": "The Menu button",
+          "nav": "The menu",
+          "content": "What the menu holds"
+        }
+      },
+      "year": {
+        "label": "This year"
+      },
+      "mode-switch": {
+        "label": "Light and dark switch",
+        "props": {
+          "label": "Name for screen readers (before the mode)",
+          "light": "Light",
+          "dark": "Dark"
+        },
+        "parts": {
+          "button": "Its button"
+        }
+      },
+      "pause-motion": {
+        "label": "Pause animations button",
+        "props": {
+          "label": "Button text"
+        },
+        "parts": {
+          "button": "Its button"
+        }
+      },
+      "code": {
+        "label": "Code sample",
+        "props": {
+          "code": "Code",
+          "language": "Language"
+        }
+      },
+      "embed": {
+        "label": "Video or map (asks for consent)",
+        "props": {
+          "category": "Consent category",
+          "url": "Embed address",
+          "title": "Title",
+          "ratio": "Shape"
+        }
+      }
+    },
+    "errors": {
+      "componentChanged": "The component was changed by someone else since you read it: read it again and redo the change",
+      "fontFamily": "Letters, digits, spaces and dashes only"
+    },
+    "changes": {
+      "fields": {
+        "value": "text",
+        "valueIn": "text ({language})",
+        "tag": "element type",
+        "classes": "style",
+        "events": "actions",
+        "condition": "condition",
+        "source": "what it repeats",
+        "item": "item name",
+        "index": "position name",
+        "key": "key",
+        "variant": "variant",
+        "component": "component",
+        "render": "where it runs",
+        "locks": "locks",
+        "html": "HTML",
+        "name": "name",
+        "state": "values"
+      },
+      "note": "Styles and animations are kept with the site, not in versions: publishing puts their latest state live."
+    },
+    "actions": {
+      "pages": {
+        "design": "Design pages (elements, styles, logic, locks)",
+        "build": "Build pages from components"
+      },
+      "theme": {
+        "read": "View the theme",
+        "update": "Edit the theme"
+      },
+      "styles": {
+        "read": "View styles",
+        "update": "Edit styles"
+      },
+      "redirects": {
+        "read": "View redirects",
+        "manage": "Manage redirects"
+      },
+      "builds": {
+        "read": "View builds",
+        "trigger": "Rebuild now"
+      },
+      "components": {
+        "read": "View components",
+        "manage": "Manage components",
+        "create": "Create a component",
+        "update": "Edit a component",
+        "delete": "Delete a component"
+      },
+      "embeds": {
+        "manage": "Manage embeds"
+      }
+    }
+  }
+}

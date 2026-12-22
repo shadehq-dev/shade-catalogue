@@ -1,0 +1,25 @@
+{
+  "nl": {
+    "plugin": {
+      "title": "Dutch services",
+      "description": "Address lookup (PDOK) and company lookup (KvK) in forms and checkout, each switched on separately."
+    },
+    "settings": {
+      "pdokEnabled": "Address lookup (PDOK)",
+      "pdokEnabledHelp": "A postcode and house number fill in the street and town. Free, no key. Only the postcode and house number are sent to PDOK (api.pdok.nl).",
+      "kvkEnabled": "Company lookup (KvK)",
+      "kvkEnabledHelp": "In a business checkout, signed-in customers find their company by name or KvK number and the name and address are filled in. Needs your own KvK API key below; KvK charges you for its queries. Only the name or number typed is sent to KvK (api.kvk.nl).",
+      "kvkApiKey": "KvK API key",
+      "kvkApiKeyHelp": "Your own key from developers.kvk.nl. Stored encrypted and never shown again. Leave empty to keep the company lookup off.",
+      "kvkDailyLimit": "KvK queries per day",
+      "kvkDailyLimitHelp": "The most queries sent to KvK in a day, so a busy day or a misuse cannot run up your bill. Answers are kept for an hour and cost nothing again."
+    },
+    "errors": {
+      "unavailable": "The lookup is not available just now.",
+      "limit": "The company lookup is used up for today.",
+      "addressDisabled": "The address lookup is switched off.",
+      "companyDisabled": "The company lookup is switched off.",
+      "kvkKeyRejected": "KvK did not accept the API key."
+    }
+  }
+}

@@ -1,83 +1,112 @@
 {
-  "format": 2,
   "kind": "index",
-  "sequence": 3,
+  "sequence": 1,
   "date": "2026-12-22",
   "packages": [
     {
       "name": "website",
       "version": "0.1.0",
-      "file": "packages/website-0.1.0.shade-module.json",
-      "sha256": "3691b7e09fda2c6315d6aba992f14a89d248811e4b9888548deca268ddbd7870",
+      "sha256": "e402850c9e6bb23d4bc1a221f26495df9e7ac82b8695d547ff3976d86c3fbd4e",
       "shade": "^0.1.0-next.0",
       "signer": "main"
     },
     {
       "name": "forms",
       "version": "0.1.0",
-      "file": "packages/forms-0.1.0.shade-module.json",
-      "sha256": "86951465288bb4c0eb6c612b382214fd8e6281f181d3241990a2dd6987b85f65",
+      "sha256": "488a878bf519a4803c6642b4f1f40616ac4f84d5f5fa5a4c6788f72df42333ec",
       "shade": "^0.1.0-next.0",
       "signer": "main"
     },
     {
       "name": "analytics",
       "version": "0.1.0",
-      "file": "packages/analytics-0.1.0.shade-module.json",
-      "sha256": "94a65c6d38384ba6774a7190e28a65716a6962c5bd0783858c6d7f354fc2f3e1",
+      "sha256": "cf15189d80d644f79627521252bb436ce3f424cffbd369a92fe05808edd2e0e1",
       "shade": "^0.1.0-next.0",
       "signer": "main"
     },
     {
       "name": "editorial",
       "version": "0.1.0",
-      "file": "packages/editorial-0.1.0.shade-module.json",
-      "sha256": "a8c6c05fa0c97be2e1c9cb181dea9f5ea0092a6b263d9f1498512a0dbb8940be",
+      "sha256": "d489718890363beeeecef44c44880a5317122c2aa41bba1e429dd2b99785a312",
       "shade": "^0.1.0-next.0",
       "signer": "main"
     },
     {
       "name": "commerce",
       "version": "0.2.0",
-      "file": "packages/commerce-0.2.0.shade-module.json",
-      "sha256": "64799aaec25583c196d0b3beb11bee5d27f58b74601ff8054925ed1c054439c2",
+      "sha256": "d8be0589dbe6f5a6f6179c7ac83ba409f005ae840b774f5936533a5fde431e61",
       "shade": "^0.1.0-next.0",
       "signer": "main"
     },
     {
       "name": "payments",
       "version": "0.1.0",
-      "file": "packages/payments-0.1.0.shade-module.json",
-      "sha256": "6f8c903eef236df34e76a8fb07bfe3db40bc26169e0b78444655eb96036ca129",
+      "sha256": "cb8b65894a0f2614fe3feffca6de1eaab2142bf9833f04f1e38b6f5e6b43b20f",
       "shade": "^0.1.0-next.0",
       "signer": "main"
     },
     {
       "name": "appointments",
       "version": "0.1.0",
-      "file": "packages/appointments-0.1.0.shade-module.json",
-      "sha256": "40ca3cc68f7097bd743a5672296dcf9503f8ba5240e85c029c0ded0f63308b86",
+      "sha256": "e2036082650a7849bff8d34594a7010c8675a79ebf7cc30cbdfe46eb2cb6d171",
       "shade": "^0.1.0-next.0",
       "signer": "main"
     },
     {
       "name": "import",
       "version": "0.1.0",
-      "file": "packages/import-0.1.0.shade-module.json",
-      "sha256": "834dc2be65e17a16bf8b977df0ce8aaa20189d3615f13fdf5a14ac34395daa83",
+      "sha256": "14a4bc8766282b7f002e4a140e0a6baa949f8b077c52cc195798c0e188b08c6f",
+      "shade": "^0.1.0-next.0",
+      "signer": "main"
+    },
+    {
+      "name": "error-forwarding",
+      "version": "0.1.0",
+      "sha256": "e973fee2a40edb1353411d0671b1cf145111b8648b5615613e57a1e0e224e1a7",
+      "shade": "^0.1.0-next.0",
+      "signer": "main"
+    },
+    {
+      "name": "nl",
+      "version": "0.1.0",
+      "sha256": "d2b018541408bd47ffd75542ae44e7a792a085ae899d17584f984af7ee5858a6",
       "shade": "^0.1.0-next.0",
       "signer": "main"
     }
   ],
   "presets": [
     {
-      "name": "website",
-      "file": "presets/website.json",
-      "sha256": "699c9dd7f29d474d5a8f53b826b086c384ec3f5d842c000c69d7667a260b7f7f"
+      "id": "website",
+      "title": {
+        "en": "Website",
+        "nl": "Website"
+      },
+      "description": {
+        "en": "Pages, a blog, forms and visitor statistics.",
+        "nl": "Pagina's, een blog, formulieren en bezoekersstatistieken."
+      },
+      "language": "en",
+      "starter": "owner",
+      "sampleContent": false,
+      "modules": [],
+      "packages": [
+        {
+          "name": "website",
+          "range": "^0.1.0"
+        },
+        {
+          "name": "forms",
+          "range": "^0.1.0"
+        },
+        {
+          "name": "analytics",
+          "range": "^0.1.0"
+        }
+      ]
     }
   ],
   "signature": {
     "key": "main",
-    "value": "JubykYoCqVMt6pvtG3RZQLI4lj5D5QznvdcHYdfbDbWVqDEkeGpzJYtIg3kb3+Wfy3Lco14ICViB/6QvbaxyCg=="
+    "value": "TDTsulfTcwNwj2BQrYzwQF3lKO9lhVwRGKQ6G8x3c9fnDz6rBHC4qGXK2Pq1sf2scgXaMwWXOZETnKc8/XarAg=="
   }
 }

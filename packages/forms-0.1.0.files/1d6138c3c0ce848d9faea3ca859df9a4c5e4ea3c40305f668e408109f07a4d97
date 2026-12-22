@@ -1,0 +1,85 @@
+{
+  "starters": {
+    "form": {
+      "label": "Form",
+      "description": "A form of the Forms module: its fields as published, sent to the inbox. Added once per form.",
+      "pick": "Which form?",
+      "choose": "Choose…",
+      "website": "Website",
+      "props": {
+        "headline": "Headline",
+        "intro": "Introduction",
+        "form": "Form"
+      },
+      "outcomes": {
+        "sending": "Sending…",
+        "refused": "Sending did not work. Check the fields and try again.",
+        "busy": "You just sent this a few times. Please try again in a few minutes.",
+        "failed": "Sending did not work. Please try again later."
+      },
+      "defaults": {
+        "headline": "Send us a message",
+        "intro": "We answer within two working days."
+      }
+    }
+  },
+  "errors": {
+    "invalid": "Check the fields and try again.",
+    "required": "Required",
+    "invalidChoice": "Not a valid choice",
+    "tooLong": "Too long",
+    "invalidEmail": "Not a valid email address",
+    "invalidPhone": "Not a valid phone number",
+    "invalidNumber": "Not a valid number",
+    "invalidDate": "Not a valid date"
+  },
+  "answers": {
+    "yes": "Yes",
+    "no": "No"
+  },
+  "emails": {
+    "submission": {
+      "title": "New form submission",
+      "description": "Sent to the addresses a form notifies.",
+      "subject": "{form} via {siteName}",
+      "body": "A new submission of \"{form}\":\n\n{answers}\n\n—\nIt is also under Form submissions in your SHADE dash.",
+      "samples": {
+        "form": "Contact",
+        "siteName": "Voorbeeld",
+        "answers": "Name:\nAnn de Vries\n\nMessage:\nCould you call me back?"
+      }
+    },
+    "confirmation": {
+      "title": "Confirmation to the sender",
+      "description": "Sent to the address a visitor typed, when the form asks for it: a copy of what they sent.",
+      "subject": "We received your message: {form}",
+      "body": "Thank you for your message through \"{form}\". This is a copy of what you sent:\n\n{copy}\n{confirm}\n—\n{siteName}\nYou get this email because this address was typed into a form on our site. If that was not you, you can ignore it.",
+      "samples": {
+        "form": "Contact",
+        "siteName": "Voorbeeld",
+        "copy": "Name:\nAnn de Vries\n\nMessage:\nCould you call me back?",
+        "confirm": ""
+      }
+    }
+  },
+  "channels": {
+    "submission": {
+      "title": "A form was sent: {form}",
+      "form": "Form",
+      "sent": "Sent",
+      "open": "Open in the inbox"
+    }
+  },
+  "links": {
+    "confirm": {
+      "title": "Confirm your email address",
+      "ask": "Press the button to confirm this is your email address.",
+      "button": "Confirm my address",
+      "doneTitle": "Your address is confirmed",
+      "done": "Thank you: your email address is confirmed."
+    }
+  },
+  "confirmation": {
+    "link": "\nTo confirm this is your address, open this link:\n{url}\n"
+  }
+}

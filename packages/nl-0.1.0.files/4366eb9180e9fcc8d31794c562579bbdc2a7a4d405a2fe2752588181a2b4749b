@@ -1,0 +1,42 @@
+{
+  "errors": {
+    "unavailable": "The lookup is not available just now. Fill in the details yourself.",
+    "limit": "The company lookup is used up for today. Fill in the company yourself.",
+    "addressDisabled": "The address lookup is switched off. Fill in the address yourself.",
+    "companyDisabled": "The company lookup is switched off. Fill in the company yourself.",
+    "kvkKeyRejected": "The company lookup is not set up correctly. Fill in the company yourself."
+  },
+  "starters": {
+    "common": {
+      "headline": "Headline",
+      "intro": "Introduction"
+    },
+    "address": {
+      "label": "Dutch address lookup",
+      "description": "A postcode and house number fill in the street and town of a form on the same page, such as the shop's cart. Needs the address lookup switched on in the Dutch services module.",
+      "postcode": "Postcode",
+      "houseNumber": "House number",
+      "sending": "Looking up…",
+      "refused": "Check the postcode and house number.",
+      "busy": "Too many lookups. Please try again in a minute.",
+      "failed": "Looking up did not work. Fill in the address yourself.",
+      "done": "Found: ",
+      "gap": " ",
+      "comma": ", ",
+      "defaultHeadline": "Find your address",
+      "defaultIntro": "Type your postcode and house number to fill in the address below."
+    },
+    "company": {
+      "label": "Dutch company lookup",
+      "description": "A company's name or KvK number fills in its name, KvK number and address in a form on the same page, such as the shop's cart. For signed-in customers; needs the company lookup switched on in the Dutch services module.",
+      "query": "Company name or KvK number",
+      "sending": "Looking up…",
+      "refused": "Looking up needs you to be signed in. Fill in the company yourself.",
+      "busy": "Too many lookups. Please try again in a few minutes.",
+      "failed": "Looking up did not work. Fill in the company yourself.",
+      "gap": " · ",
+      "defaultHeadline": "Find your company",
+      "defaultIntro": "Look up your company by name or KvK number to fill in its details below."
+    }
+  }
+}

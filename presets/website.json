@@ -1,25 +1,30 @@
 {
-  "format": 2,
-  "name": "website",
-  "title": {
-    "en": "Website",
-    "nl": "Website"
-  },
-  "description": {
-    "en": "Pages, a blog, forms and visitor statistics.",
-    "nl": "Pagina's, een blog, formulieren en bezoekersstatistieken."
-  },
-  "language": "en",
-  "packages": {
-    "website": "^0.1.0",
-    "forms": "^0.1.0",
-    "analytics": "^0.1.0"
-  },
-  "settings": {},
-  "sample": false,
   "kind": "preset",
+  "id": "website",
+  "sequence": 1,
+  "date": "2026-12-22",
+  "modules": [
+    {
+      "name": "website",
+      "version": "0.1.0",
+      "sha256": "e402850c9e6bb23d4bc1a221f26495df9e7ac82b8695d547ff3976d86c3fbd4e",
+      "requires": []
+    },
+    {
+      "name": "forms",
+      "version": "0.1.0",
+      "sha256": "488a878bf519a4803c6642b4f1f40616ac4f84d5f5fa5a4c6788f72df42333ec",
+      "requires": []
+    },
+    {
+      "name": "analytics",
+      "version": "0.1.0",
+      "sha256": "cf15189d80d644f79627521252bb436ce3f424cffbd369a92fe05808edd2e0e1",
+      "requires": []
+    }
+  ],
   "signature": {
     "key": "main",
-    "value": "Zva2ERN4QQnwkDXmdUmFhTM3EdoSwQmrFIfNCKthpzSyBuRyzbb1bQouhoZ1fVqnJL4ur4DGanyAAcP1c++oDw=="
+    "value": "hxXf/O8Ptv+FDi5iXr9zKlV0ktJqmp+ZOVNy0DJdRsxqw9vfKQMr6MwSuxu9S3rm6Au6qzN8Ls/Iza2TGjfZDw=="
   }
 }

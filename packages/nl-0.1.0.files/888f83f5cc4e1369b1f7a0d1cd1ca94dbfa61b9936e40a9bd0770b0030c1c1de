@@ -1,0 +1,25 @@
+{
+  "nl": {
+    "plugin": {
+      "title": "Nederlandse diensten",
+      "description": "Adres opzoeken (PDOK) en bedrijf opzoeken (KvK) in formulieren en afrekenen, elk apart aan te zetten."
+    },
+    "settings": {
+      "pdokEnabled": "Adres opzoeken (PDOK)",
+      "pdokEnabledHelp": "Een postcode en huisnummer vullen straat en plaats in. Gratis, zonder sleutel. Alleen de postcode en het huisnummer gaan naar PDOK (api.pdok.nl).",
+      "kvkEnabled": "Bedrijf opzoeken (KvK)",
+      "kvkEnabledHelp": "Bij zakelijk afrekenen zoeken ingelogde klanten hun bedrijf op naam of KvK-nummer, waarna naam en adres worden ingevuld. Vraagt uw eigen KvK-sleutel hieronder; KvK rekent u voor zoekopdrachten. Alleen de ingetypte naam of het nummer gaat naar KvK (api.kvk.nl).",
+      "kvkApiKey": "KvK-sleutel",
+      "kvkApiKeyHelp": "Uw eigen sleutel van developers.kvk.nl. Versleuteld bewaard en nooit meer getoond. Laat leeg om bedrijf opzoeken uit te laten.",
+      "kvkDailyLimit": "KvK-zoekopdrachten per dag",
+      "kvkDailyLimitHelp": "Het meeste aantal opdrachten naar KvK per dag, zodat een drukke dag of misbruik uw rekening niet laat oplopen. Antwoorden worden een uur bewaard en kosten dan niets meer."
+    },
+    "errors": {
+      "unavailable": "Opzoeken lukt nu niet.",
+      "limit": "Bedrijf opzoeken is voor vandaag op.",
+      "addressDisabled": "Adres opzoeken staat uit.",
+      "companyDisabled": "Bedrijf opzoeken staat uit.",
+      "kvkKeyRejected": "KvK accepteert de sleutel niet."
+    }
+  }
+}

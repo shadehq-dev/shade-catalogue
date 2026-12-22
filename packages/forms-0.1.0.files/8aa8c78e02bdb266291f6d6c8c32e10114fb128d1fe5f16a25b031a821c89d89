@@ -1,0 +1,3456 @@
+// module.ts
+import { inArray as inArray2, lt as lt2 } from "drizzle-orm";
+import { contactEmail, defineModule } from "@shadestack/module-sdk/server";
+
+// shared/actions.ts
+var FORMS_ACTIONS = {
+  "forms.submissions.read": [],
+  "forms.submissions.delete": [],
+  /**
+   * The AI's tools (E3b): reading which form, when, read or not and which fields were filled in (the answers only while
+   * an admin allows them in the module's settings, `aiAnswers`), and marking submissions read (triage).
+   */
+  "forms.ai.read": [],
+  "forms.ai.triage": []
+};
+
+// shared/collections.ts
+import { defineCollection } from "@shadestack/module-sdk/shared";
+
+// shared/schema.ts
+import * as z from "zod";
+import { ConsentText, GivenConsent, SpamCheckFields } from "@shadestack/module-sdk/shared";
+var FIELD_KINDS = ["text", "textarea", "email", "phone", "number", "date", "select", "radio", "checkbox"];
+var FieldKind = z.enum(FIELD_KINDS);
+var KIND_LABELS = {
+  text: "Short text",
+  textarea: "Long text",
+  email: "Email address",
+  phone: "Phone number",
+  number: "Number",
+  date: "Date",
+  select: "Choice from a list",
+  radio: "Choice of buttons",
+  checkbox: "Checkbox"
+};
+var FIELD_ROLES = ["email", "name", "given-name", "family-name", "tel", "organization", "street-address", "postal-code", "address-level2", "country-name"];
+var FieldRole = z.enum(FIELD_ROLES);
+var ROLE_LABELS = {
+  "email": "Email address",
+  "name": "Full name",
+  "given-name": "First name",
+  "family-name": "Last name",
+  "tel": "Phone number",
+  "organization": "Organisation",
+  "street-address": "Street and number",
+  "postal-code": "Postcode",
+  "address-level2": "Town or city",
+  "country-name": "Country"
+};
+var FieldKey = z.string().min(1).max(64).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+function toPublishedForm(id2, data) {
+  return {
+    id: id2,
+    title: data.title ?? "",
+    fields: (data.fields ?? []).map((field) => ({
+      key: field.key ?? "",
+      label: field.label ?? "",
+      kind: FieldKind.safeParse(field.kind).data ?? "text",
+      role: FieldRole.safeParse(field.role).data ?? null,
+      required: !!field.required,
+      choices: (field.choices ?? []).map((choice) => ({ key: choice.key ?? "", label: choice.label ?? "" })),
+      help: field.help ?? ""
+    })),
+    submitLabel: data.submitLabel ?? "",
+    successMessage: data.successMessage ?? "",
+    consent: data.consent?.trim() || null
+  };
+}
+var RESERVED_KEYS = /* @__PURE__ */ new Set(["form", "website", "consent", "language", "altcha"]);
+var SubmitInput = z.object({
+  /** The form's id. */
+  form: z.uuid(),
+  pageId: z.uuid().optional(),
+  /** The spam check's honeypot (`website`) and fill time (`elapsedMs`): filled-in or very fast submissions are dropped quietly. */
+  ...SpamCheckFields,
+  /** The consent checkbox's text, when the visitor ticked it (kept with the submission). */
+  consent: ConsentText.optional(),
+  /** The answer to the form's proof-of-work challenge (batch FO7, ALTCHA: base64 JSON); without a good one it is dropped quietly. */
+  altcha: z.string().max(2e3).optional(),
+  /** The page's language, for the visitor's messages and the contact. */
+  language: z.string().trim().min(2).max(35).regex(/^[a-zA-Z]{2,3}([-_][a-zA-Z0-9]{2,8})*$/).optional()
+}).catchall(z.union([z.string().max(1e4), z.boolean()]));
+var Answer = z.object({
+  key: FieldKey,
+  kind: FieldKind,
+  role: FieldRole.nullable(),
+  /** The field's label when it was sent, for people reading it (the admin, the email, the CSV). */
+  label: z.string(),
+  value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
+  /** A choice's label when it was sent, for people reading it; null for other kinds. */
+  choice: z.string().nullable()
+});
+var SubmissionReceived = z.object({
+  id: z.uuid(),
+  form: z.object({ id: z.uuid(), key: z.string(), version: z.uuid() }),
+  language: z.string().nullable(),
+  answers: z.array(Answer.omit({ label: true, choice: true })),
+  consent: GivenConsent.nullable()
+});
+var Submission = z.object({
+  id: z.uuid(),
+  formId: z.uuid(),
+  answers: z.array(Answer),
+  pageId: z.uuid().nullable(),
+  /** The title of the page it was sent from, when that page still has an address. */
+  pageTitle: z.string().nullable(),
+  /** The consent the visitor gave with it, if the form asked. */
+  consent: GivenConsent.nullable(),
+  /** Marked read: opened in the admin, or by the AI's triage. */
+  read: z.boolean(),
+  /** When it was marked read; null while it is new. */
+  readAt: z.string().nullable(),
+  /** When the notification email went to the email queue; null when no one was notified. */
+  notifiedAt: z.string().nullable(),
+  createdAt: z.string()
+});
+var SubmissionQuery = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  perPage: z.coerce.number().int().min(1).max(100).default(25),
+  /** Only submissions not opened yet. */
+  unreadOnly: z.stringbool().optional()
+});
+var PublishedFormAnswer = z.object({
+  id: z.uuid(),
+  key: z.string(),
+  title: z.string(),
+  fields: z.array(z.object({
+    key: z.string(),
+    label: z.string(),
+    kind: FieldKind,
+    role: FieldRole.nullable(),
+    required: z.boolean(),
+    help: z.string(),
+    choices: z.array(z.object({ key: z.string(), label: z.string() }))
+  })),
+  submitLabel: z.string(),
+  successMessage: z.string(),
+  consent: z.string().nullable()
+});
+var MarkInput = z.object({ read: z.boolean() });
+var ChallengeAnswer = z.object({
+  algorithm: z.string(),
+  challenge: z.string(),
+  maxnumber: z.number().int().optional(),
+  salt: z.string(),
+  signature: z.string()
+});
+
+// shared/collections.ts
+var forms = defineCollection({
+  slug: "forms-forms",
+  // Its own, not shared (decision 0012): no other module may list its actions in `uses`. The module's own actor reads
+  // it to check what visitors send; what they sent is the module's own actions (`forms.submissions.*`).
+  labels: { singular: "Form", plural: "Forms" },
+  titleField: "title",
+  fields: [
+    { kind: "text", name: "title", label: "Name", required: true, maxLength: 120, help: "For you; visitors do not see it." },
+    { kind: "slug", name: "key", label: "Key", required: true, unique: true, from: "title", translatable: false, help: "What other plugins know the form by. Stays the same once the form is published." },
+    {
+      kind: "repeater",
+      name: "fields",
+      label: "Fields",
+      min: 1,
+      max: 30,
+      itemLabel: "label",
+      addLabel: "Add field",
+      fields: [
+        { kind: "text", name: "label", label: "Label", required: true, maxLength: 120 },
+        {
+          kind: "select",
+          name: "kind",
+          label: "Type",
+          required: true,
+          translatable: false,
+          defaultValue: "text",
+          options: FIELD_KINDS.map((kind) => ({ label: KIND_LABELS[kind], value: kind }))
+        },
+        { kind: "toggle", name: "required", label: "Required", translatable: false },
+        {
+          kind: "repeater",
+          name: "choices",
+          label: "Choices",
+          max: 50,
+          itemLabel: "label",
+          addLabel: "Add choice",
+          showIf: { field: "kind", in: ["select", "radio"] },
+          fields: [
+            { kind: "text", name: "label", label: "Label", required: true, maxLength: 200 },
+            { kind: "slug", name: "key", label: "Key", required: true, from: "label", translatable: false, help: "What the choice is sent as. Stays the same once the form is published." }
+          ]
+        },
+        { kind: "text", name: "help", label: "Help text", maxLength: 200 },
+        { kind: "slug", name: "key", label: "Key", required: true, from: "label", translatable: false, help: "What the answer is sent under. Stays the same once the form is published; another type needs another key." },
+        {
+          kind: "select",
+          name: "role",
+          label: "Purpose",
+          translatable: false,
+          help: "What the answer is, for browsers filling it in and for other plugins. One field per purpose.",
+          options: FIELD_ROLES.map((role) => ({ label: ROLE_LABELS[role], value: role }))
+        }
+      ]
+    },
+    { kind: "text", name: "submitLabel", label: "Button label", required: true, maxLength: 40, defaultValue: "Send" },
+    { kind: "textarea", name: "successMessage", label: "Message after sending", required: true, maxLength: 300, defaultValue: "Thank you! We received your message." },
+    // On the form, not the page, so the server can require it.
+    { kind: "text", name: "consent", label: "Consent checkbox", maxLength: 300, help: "Empty: no checkbox. Otherwise visitors must tick it to send the form, and what they agreed to is kept with the submission." },
+    { kind: "textarea", name: "notify", label: "Email submissions to", maxLength: 1e3, translatable: false, help: "Email addresses, separated by commas. Empty: submissions are only kept in the dash." },
+    // Batch FO1: off by default; needs a field with the purpose email, which the publish check holds it to.
+    { kind: "toggle", name: "confirm", label: "Send the sender a confirmation", translatable: false, help: "An email to the address they typed, with a copy of what they sent and a link to confirm the address. At most about three an hour per visitor and per address; never marketing. Needs a field with the purpose Email." }
+  ],
+  dash: { section: "content", group: "Content", icon: "i-lucide-clipboard-list", listColumns: ["title", "status", "updatedAt"], defaultSort: "-updatedAt" },
+  // Where submissions go is not the site's business.
+  publicApi: { fields: ["title", "key", "fields", "submitLabel", "successMessage", "consent"] }
+});
+
+// shared/settings.ts
+var SETTINGS_FIELDS = [
+  { kind: "toggle", name: "aiAnswers", label: "forms.settings.aiAnswers", help: "forms.settings.aiAnswersHelp", defaultValue: false }
+];
+
+// server/collections.generated.sql.ts
+import { sql } from "drizzle-orm";
+import { boolean as boolean2, check, foreignKey, index, pgTable, text, uniqueIndex, uuid as uuid2 } from "drizzle-orm/pg-core";
+import {
+  auditColumns,
+  childColumns,
+  entryId,
+  localeColumns,
+  publishedVersionCheck,
+  publishingColumns,
+  versionColumns,
+  versionUuidParent
+} from "@shadestack/module-sdk/server";
+var formsForms = pgTable("forms_forms", {
+  id: entryId(),
+  title: text("title"),
+  key: text("key").unique(),
+  submitLabel: text("submit_label"),
+  successMessage: text("success_message"),
+  consent: text("consent"),
+  notify: text("notify"),
+  confirm: boolean2("confirm").notNull().default(false),
+  ...publishingColumns(() => formsFormsVersions.id),
+  ...auditColumns()
+}, (t3) => [
+  publishedVersionCheck("forms_forms", t3.status, t3.publishedVersionId),
+  index("forms_forms_status_idx").on(t3.status),
+  index("forms_forms_updated_at_idx").on(t3.updatedAt),
+  uniqueIndex("forms_forms_published_version_unique").on(t3.publishedVersionId).where(sql`${t3.publishedVersionId} is not null`)
+]);
+var formsFormsLocales = pgTable("forms_forms_locales", {
+  ...localeColumns(),
+  parentId: uuid2("parent_id").notNull(),
+  title: text("title"),
+  submitLabel: text("submit_label"),
+  successMessage: text("success_message"),
+  consent: text("consent")
+}, (t3) => [
+  foreignKey({ name: "forms_forms_locales_parent_fk", columns: [t3.parentId], foreignColumns: [formsForms.id] }).onDelete("cascade"),
+  uniqueIndex("forms_forms_locales_parent_locale_unique").on(t3.parentId, t3.locale)
+]);
+var formsFormsFields = pgTable("forms_forms_fields", {
+  ...childColumns(),
+  parentId: uuid2("parent_id").notNull(),
+  label: text("label"),
+  kind: text("kind"),
+  required: boolean2("required").notNull().default(false),
+  help: text("help"),
+  key: text("key"),
+  role: text("role")
+}, (t3) => [
+  foreignKey({ name: "forms_forms_fields_parent_fk", columns: [t3.parentId], foreignColumns: [formsForms.id] }).onDelete("cascade"),
+  index("forms_forms_fields_parent_idx").on(t3.parentId, t3.position),
+  check("forms_forms_fields_kind_check", sql`${t3.kind} in ('text', 'textarea', 'email', 'phone', 'number', 'date', 'select', 'radio', 'checkbox')`),
+  check("forms_forms_fields_role_check", sql`${t3.role} in ('email', 'name', 'given-name', 'family-name', 'tel', 'organization', 'street-address', 'postal-code', 'address-level2', 'country-name')`)
+]);
+var formsFormsFieldsLocales = pgTable("forms_forms_fields_locales", {
+  ...localeColumns(),
+  parentId: uuid2("parent_id").notNull(),
+  label: text("label"),
+  help: text("help")
+}, (t3) => [
+  foreignKey({ name: "forms_forms_fields_locales_parent_fk", columns: [t3.parentId], foreignColumns: [formsFormsFields.id] }).onDelete("cascade"),
+  uniqueIndex("forms_forms_fields_locales_parent_locale_unique").on(t3.parentId, t3.locale)
+]);
+var formsFormsFieldsChoices = pgTable("forms_forms_fields_choices", {
+  ...childColumns(),
+  parentId: uuid2("parent_id").notNull(),
+  label: text("label"),
+  key: text("key")
+}, (t3) => [
+  foreignKey({ name: "forms_forms_fields_choices_parent_fk", columns: [t3.parentId], foreignColumns: [formsFormsFields.id] }).onDelete("cascade"),
+  index("forms_forms_fields_choices_parent_idx").on(t3.parentId, t3.position)
+]);
+var formsFormsFieldsChoicesLocales = pgTable("forms_forms_fields_choices_locales", {
+  ...localeColumns(),
+  parentId: uuid2("parent_id").notNull(),
+  label: text("label")
+}, (t3) => [
+  foreignKey({ name: "forms_forms_fields_choices_locales_parent_fk", columns: [t3.parentId], foreignColumns: [formsFormsFieldsChoices.id] }).onDelete("cascade"),
+  uniqueIndex("forms_forms_fields_choices_locales_parent_locale_unique").on(t3.parentId, t3.locale)
+]);
+var formsFormsVersions = pgTable("forms_forms_versions", {
+  ...versionColumns(),
+  parentId: versionUuidParent(() => formsForms.id),
+  title: text("title"),
+  key: text("key"),
+  submitLabel: text("submit_label"),
+  successMessage: text("success_message"),
+  consent: text("consent"),
+  notify: text("notify"),
+  confirm: boolean2("confirm").notNull().default(false)
+}, (t3) => [
+  index("forms_forms_versions_key_idx").on(t3.key),
+  index("forms_forms_versions_parent_idx").on(t3.parentId, t3.versionCreatedAt)
+]);
+var formsFormsVersionsLocales = pgTable("forms_forms_versions_locales", {
+  ...localeColumns(),
+  parentId: uuid2("parent_id").notNull(),
+  title: text("title"),
+  submitLabel: text("submit_label"),
+  successMessage: text("success_message"),
+  consent: text("consent")
+}, (t3) => [
+  foreignKey({ name: "forms_forms_versions_locales_parent_fk", columns: [t3.parentId], foreignColumns: [formsFormsVersions.id] }).onDelete("cascade"),
+  uniqueIndex("forms_forms_versions_locales_parent_locale_unique").on(t3.parentId, t3.locale)
+]);
+var formsFormsVersionsFields = pgTable("forms_forms_versions_fields", {
+  ...childColumns(),
+  parentId: uuid2("parent_id").notNull(),
+  label: text("label"),
+  kind: text("kind"),
+  required: boolean2("required").notNull().default(false),
+  help: text("help"),
+  key: text("key"),
+  role: text("role")
+}, (t3) => [
+  foreignKey({ name: "forms_forms_versions_fields_parent_fk", columns: [t3.parentId], foreignColumns: [formsFormsVersions.id] }).onDelete("cascade"),
+  index("forms_forms_versions_fields_parent_idx").on(t3.parentId, t3.position)
+]);
+var formsFormsVersionsFieldsLocales = pgTable("forms_forms_versions_fields_locales", {
+  ...localeColumns(),
+  parentId: uuid2("parent_id").notNull(),
+  label: text("label"),
+  help: text("help")
+}, (t3) => [
+  foreignKey({ name: "forms_forms_versions_fields_locales_parent_fk", columns: [t3.parentId], foreignColumns: [formsFormsVersionsFields.id] }).onDelete("cascade"),
+  uniqueIndex("forms_forms_versions_fields_locales_parent_locale_unique").on(t3.parentId, t3.locale)
+]);
+var formsFormsVersionsFieldsChoices = pgTable("forms_forms_versions_fields_choices", {
+  ...childColumns(),
+  parentId: uuid2("parent_id").notNull(),
+  label: text("label"),
+  key: text("key")
+}, (t3) => [
+  foreignKey({ name: "forms_forms_versions_fields_choices_parent_fk", columns: [t3.parentId], foreignColumns: [formsFormsVersionsFields.id] }).onDelete("cascade"),
+  index("forms_forms_versions_fields_choices_parent_idx").on(t3.parentId, t3.position)
+]);
+var formsFormsVersionsFieldsChoicesLocales = pgTable("forms_forms_versions_fields_choices_locales", {
+  ...localeColumns(),
+  parentId: uuid2("parent_id").notNull(),
+  label: text("label")
+}, (t3) => [
+  foreignKey({ name: "forms_forms_versions_fields_choices_locales_parent_fk", columns: [t3.parentId], foreignColumns: [formsFormsVersionsFieldsChoices.id] }).onDelete("cascade"),
+  uniqueIndex("forms_forms_versions_fields_choices_locales_parent_loc_765318cb").on(t3.parentId, t3.locale)
+]);
+var collectionTables = {
+  "forms-forms": {
+    main: formsForms,
+    versions: formsFormsVersions,
+    children: { "fields": formsFormsFields, "fields.choices": formsFormsFieldsChoices },
+    versionChildren: { "fields": formsFormsVersionsFields, "fields.choices": formsFormsVersionsFieldsChoices },
+    locales: { "": formsFormsLocales, "fields": formsFormsFieldsLocales, "fields.choices": formsFormsFieldsChoicesLocales },
+    versionLocales: { "": formsFormsVersionsLocales, "fields": formsFormsVersionsFieldsLocales, "fields.choices": formsFormsVersionsFieldsChoicesLocales }
+  }
+};
+
+// server/contract.ts
+import { desc, eq } from "drizzle-orm";
+import * as z7 from "zod";
+
+// ../../frontend/packages/expressions/src/names.ts
+var IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+var FORBIDDEN_NAMES = /* @__PURE__ */ new Set([...Object.getOwnPropertyNames(Object.prototype), "prototype"]);
+var KEYWORDS = /* @__PURE__ */ new Set(["true", "false", "null"]);
+var JS_RESERVED = /* @__PURE__ */ new Set([
+  "arguments",
+  "await",
+  "break",
+  "case",
+  "catch",
+  "class",
+  "const",
+  "continue",
+  "debugger",
+  "default",
+  "delete",
+  "do",
+  "else",
+  "enum",
+  "eval",
+  "export",
+  "extends",
+  "false",
+  "finally",
+  "for",
+  "function",
+  "if",
+  "implements",
+  "import",
+  "in",
+  "instanceof",
+  "interface",
+  "let",
+  "new",
+  "null",
+  "package",
+  "private",
+  "protected",
+  "public",
+  "return",
+  "static",
+  "super",
+  "switch",
+  "this",
+  "throw",
+  "true",
+  "try",
+  "typeof",
+  "undefined",
+  "var",
+  "void",
+  "while",
+  "with",
+  "yield",
+  "globalThis",
+  "window",
+  "self",
+  "document",
+  "Function",
+  "Object",
+  "Reflect",
+  "Proxy",
+  "NaN",
+  "Infinity"
+]);
+function nameProblem(name2, what) {
+  if (typeof name2 !== "string" || !IDENTIFIER.test(name2)) return `A ${what} name is a letter or _, then letters, digits or _ (at most 64)`;
+  if (FORBIDDEN_NAMES.has(name2)) return `${name2} is reserved: it would reach an object's prototype`;
+  if (what === "root" && KEYWORDS.has(name2)) return `${name2} is a word of the formula language, not a name`;
+  return null;
+}
+
+// ../../frontend/packages/expressions/src/ast.ts
+var UNARY_OPERATORS = ["!", "-"];
+var BINARY_OPERATORS = ["==", "!=", "<", "<=", ">", ">=", "&&", "||", "??", "+", "-", "*", "/", "%"];
+var LIMITS = {
+  /** The most nodes in one expression. */
+  nodes: 256,
+  /** The deepest a node may be (0 = the top). */
+  depth: 32,
+  /** The most characters of a formula in the `fx` bar. */
+  formula: 2e3,
+  /** The most characters of one text literal. */
+  text: 1e3,
+  /** The most fields one path or member reads. */
+  keys: 8,
+  /** The most arguments one call takes. */
+  args: 8,
+  /** The most characters a text an expression computes may have (joins and concatenations included). */
+  result: 1e5
+};
+var MAX_JSON_DEPTH = LIMITS.depth * 2 + 4;
+var MAX_JSON_VALUES = LIMITS.nodes * (LIMITS.keys + 4);
+var KEYS = {
+  literal: ["type", "value"],
+  path: ["type", "root", "keys"],
+  member: ["type", "object", "keys"],
+  unary: ["type", "operator", "operand"],
+  binary: ["type", "operator", "left", "right"],
+  conditional: ["type", "test", "then", "else"],
+  call: ["type", "name", "args"]
+};
+var isPlainObject = (value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
+var join = (path2, key) => path2 ? `${path2}.${key}` : String(key);
+function readExpression(input) {
+  const issues = [];
+  const issue = (code, path2, message) => {
+    issues.push({ code, path: path2, message });
+  };
+  const stack2 = [{ value: input, path: "", depth: 0 }];
+  let count4 = 0;
+  while (stack2.length) {
+    const { value, path: path2, depth } = stack2.pop();
+    if (++count4 > LIMITS.nodes) return { ok: false, issues: [{ code: "too-large", path: "", message: `An expression may have at most ${LIMITS.nodes} parts` }] };
+    if (depth > LIMITS.depth) return { ok: false, issues: [{ code: "too-large", path: path2, message: `An expression may be nested at most ${LIMITS.depth} levels deep` }] };
+    const read = readShape(value, path2, issue);
+    if (!read) continue;
+    const parts = READ_PART[read.type](read.node, path2, issue);
+    for (let index3 = parts.length - 1; index3 >= 0; index3--) stack2.push({ ...parts[index3], depth: depth + 1 });
+  }
+  return issues.length ? { ok: false, issues } : { ok: true, expression: input };
+}
+var part = (node, path2, key) => ({ value: node[key], path: join(path2, key) });
+function readShape(value, path2, issue) {
+  if (!isPlainObject(value)) {
+    issue("structure", path2, "An expression part is an object with a type");
+    return null;
+  }
+  const type = value.type;
+  if (typeof type !== "string" || !Object.hasOwn(KEYS, type)) {
+    issue("structure", join(path2, "type"), `Unknown expression part ${JSON.stringify(type)?.slice(0, 40)}`);
+    return null;
+  }
+  const allowed = KEYS[type];
+  const keys = Object.keys(value);
+  const extra = keys.find((key) => !allowed.includes(key));
+  const missing = allowed.find((key) => !Object.hasOwn(value, key));
+  if (extra !== void 0 || Object.hasOwn(value, "__proto__")) {
+    issue("structure", join(path2, extra ?? "__proto__"), `A ${type} has no ${extra ?? "__proto__"}`);
+    return null;
+  }
+  if (missing !== void 0) {
+    issue("structure", join(path2, missing), `A ${type} needs its ${missing}`);
+    return null;
+  }
+  return { type, node: value };
+}
+function readKeys(list2, needOne, path2, issue) {
+  if (!Array.isArray(list2) || list2.length > LIMITS.keys || needOne && !list2.length) {
+    issue(list2 && Array.isArray(list2) && list2.length > LIMITS.keys ? "too-large" : "structure", join(path2, "keys"), `Read ${needOne ? "1" : "0"} to ${LIMITS.keys} fields`);
+    return;
+  }
+  list2.forEach((key, index3) => {
+    const problem = nameProblem(key, "field");
+    if (problem) issue("structure", join(join(path2, "keys"), index3), problem);
+  });
+}
+function readLiteral(node, path2, issue) {
+  const literal7 = node.value;
+  if (typeof literal7 === "string") {
+    if (literal7.length > LIMITS.text) issue("too-large", join(path2, "value"), `A text in an expression has at most ${LIMITS.text} characters`);
+  } else if (typeof literal7 === "number") {
+    if (!Number.isFinite(literal7)) issue("structure", join(path2, "value"), "A number must be finite");
+    else if (Object.is(literal7, -0)) issue("structure", join(path2, "value"), "Write 0, not -0");
+  } else if (literal7 !== null && typeof literal7 !== "boolean") {
+    issue("structure", join(path2, "value"), "A literal is a text, a number, true, false or null");
+  }
+  return [];
+}
+function readPath(node, path2, issue) {
+  const problem = nameProblem(node.root, "root");
+  if (problem) issue("structure", join(path2, "root"), problem);
+  readKeys(node.keys, false, path2, issue);
+  return [];
+}
+function readMember(node, path2, issue) {
+  readKeys(node.keys, true, path2, issue);
+  const object5 = node.object;
+  const objectType = isPlainObject(object5) ? object5.type : void 0;
+  if (objectType === "path" || objectType === "member" || objectType === "literal") {
+    issue("structure", join(path2, "object"), "Fields of a name are read with a path; a member reads from a call, a ternary or an operator");
+  }
+  return [part(node, path2, "object")];
+}
+function readUnary(node, path2, issue) {
+  if (!UNARY_OPERATORS.includes(node.operator)) issue("structure", join(path2, "operator"), `Unknown operator ${String(node.operator).slice(0, 8)}`);
+  const operand = node.operand;
+  if (node.operator === "-" && isPlainObject(operand) && operand.type === "literal" && typeof operand.value === "number") {
+    issue("structure", join(path2, "operand"), "A negative number is a literal of its own");
+  }
+  return [part(node, path2, "operand")];
+}
+function readBinary(node, path2, issue) {
+  if (!BINARY_OPERATORS.includes(node.operator)) issue("structure", join(path2, "operator"), `Unknown operator ${String(node.operator).slice(0, 8)}`);
+  return [part(node, path2, "left"), part(node, path2, "right")];
+}
+function readConditional(node, path2) {
+  return [part(node, path2, "test"), part(node, path2, "then"), part(node, path2, "else")];
+}
+function readCall(node, path2, issue) {
+  const problem = nameProblem(node.name, "function");
+  if (problem) issue("structure", join(path2, "name"), problem);
+  const args = node.args;
+  if (!Array.isArray(args) || args.length > LIMITS.args) {
+    issue(Array.isArray(args) ? "too-large" : "structure", join(path2, "args"), `A call takes 0 to ${LIMITS.args} arguments`);
+    return [];
+  }
+  return args.map((value, index3) => ({ value, path: join(join(path2, "args"), index3) }));
+}
+var READ_PART = {
+  literal: readLiteral,
+  path: readPath,
+  member: readMember,
+  unary: readUnary,
+  binary: readBinary,
+  conditional: readConditional,
+  call: readCall
+};
+function childrenOf(node) {
+  switch (node.type) {
+    case "literal":
+    case "path":
+      return [];
+    case "member":
+      return [["object", node.object]];
+    case "unary":
+      return [["operand", node.operand]];
+    case "binary":
+      return [["left", node.left], ["right", node.right]];
+    case "conditional":
+      return [["test", node.test], ["then", node.then], ["else", node.else]];
+    case "call":
+      return node.args.map((arg, index3) => [`args.${index3}`, arg]);
+  }
+}
+var lit = (value) => ({ type: "literal", value });
+var path = (root, ...keys) => ({ type: "path", root, keys });
+var call = (name2, ...args) => ({ type: "call", name: name2, args });
+var binary = (operator, left, right) => ({ type: "binary", operator, left, right });
+var not = (operand) => ({ type: "unary", operator: "!", operand });
+
+// ../../frontend/packages/expressions/src/types.ts
+var t = {
+  text: { kind: "text" },
+  number: { kind: "number" },
+  boolean: { kind: "boolean" },
+  date: { kind: "date" },
+  money: { kind: "money" },
+  url: { kind: "url" },
+  richtext: { kind: "richtext" },
+  link: { kind: "link" },
+  image: { kind: "image" },
+  null: { kind: "null" },
+  list: (item) => ({ kind: "list", item }),
+  object: (fields) => ({ kind: "object", fields }),
+  source: (item) => ({ kind: "source", item }),
+  optional: (type) => optional(type)
+};
+function optional(type) {
+  return type.kind === "optional" || type.kind === "null" ? type : { kind: "optional", type };
+}
+var required = (type) => type.kind === "optional" ? type.type : type;
+var mayBeEmpty = (type) => type.kind === "optional" || type.kind === "null";
+var textual = (kind) => kind === "text" || kind === "url";
+function sameType(a, b) {
+  if (a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case "list":
+    case "source":
+      return sameType(a.item, b.item);
+    case "optional":
+      return sameType(a.type, b.type);
+    case "object": {
+      const other = b.fields;
+      const keys = Object.keys(a.fields);
+      return keys.length === Object.keys(other).length && keys.every((key) => Object.hasOwn(other, key) && sameType(a.fields[key], other[key]));
+    }
+    default:
+      return true;
+  }
+}
+function unify(a, b) {
+  if (a.kind === "null") return optional(b);
+  if (b.kind === "null") return optional(a);
+  if (a.kind === "optional" || b.kind === "optional") {
+    const inner = unify(required(a), required(b));
+    return inner && optional(inner);
+  }
+  if (sameType(a, b)) return a;
+  if (textual(a.kind) && textual(b.kind)) return t.text;
+  if (a.kind === "list" && b.kind === "list") {
+    const item = unify(a.item, b.item);
+    return item && t.list(item);
+  }
+  return null;
+}
+var ARTICLE = {
+  text: "text",
+  number: "a number",
+  boolean: "on/off (true or false)",
+  date: "a date",
+  money: "an amount of money",
+  url: "a URL",
+  richtext: "rich text",
+  link: "a link",
+  image: "an image",
+  null: "nothing (null)",
+  list: "a list",
+  object: "a record",
+  source: "a data source"
+};
+function describeType(type) {
+  switch (type.kind) {
+    case "optional":
+      return `${describeType(type.type)} or nothing`;
+    case "list":
+      return `a list of ${plural(type.item)}`;
+    case "source":
+      return `a data source of ${plural(type.item)}`;
+    case "object": {
+      const keys = Object.keys(type.fields);
+      return keys.length ? `a record (${keys.slice(0, 4).join(", ")}${keys.length > 4 ? ", \u2026" : ""})` : "a record without fields";
+    }
+    default:
+      return ARTICLE[type.kind];
+  }
+}
+function plural(type) {
+  switch (type.kind) {
+    case "text":
+      return "text";
+    case "number":
+      return "numbers";
+    case "boolean":
+      return "on/off values";
+    case "object":
+      return "records";
+    default:
+      return describeType(type).replace(/^an? /, "");
+  }
+}
+function fits(actual, expected) {
+  if (actual.kind === "null") return !!expected.empty;
+  if (actual.kind === "optional") return !!expected.empty && fits(actual.type, expected);
+  return expected.kinds.includes(actual.kind);
+}
+
+// ../../frontend/packages/expressions/src/errors.ts
+var ExpressionError = class _ExpressionError extends Error {
+  name = "ExpressionError";
+  code;
+  path;
+  constructor(code, message, path2 = "") {
+    super(message);
+    this.code = code;
+    this.path = path2;
+  }
+  /** The same error, pointing at `path` unless it already points deeper. */
+  at(path2) {
+    if (this.path) return this;
+    return new _ExpressionError(this.code, this.message, path2);
+  }
+};
+
+// ../../frontend/packages/expressions/src/dates.ts
+var ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+var ISO_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(?:Z|([+-])(\d{2}):(\d{2}))?$/;
+var daysIn = (year, month) => [31, year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+function utc(year, month, day) {
+  if (month < 1 || month > 12 || day < 1 || day > daysIn(year, month)) return null;
+  const date = /* @__PURE__ */ new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  return date.getTime();
+}
+function readDay(text5) {
+  const match = ISO_DATE.exec(text5);
+  return match ? utc(Number(match[1]), Number(match[2]), Number(match[3])) : null;
+}
+function readMoment(text5) {
+  const match = ISO_DATE_TIME.exec(text5);
+  if (!match) return null;
+  const [, year, month, day, hour, minute, second = "0", fraction = "", sign, offsetHours = "0", offsetMinutes = "0"] = match;
+  const midnight = utc(Number(year), Number(month), Number(day));
+  if (midnight === null || Number(hour) > 23 || Number(minute) > 59 || Number(second) > 59 || Number(offsetHours) > 23 || Number(offsetMinutes) > 59) return null;
+  const offset = sign ? (sign === "+" ? 1 : -1) * (Number(offsetHours) * 60 + Number(offsetMinutes)) : 0;
+  const time = ((Number(hour) * 60 + Number(minute) - offset) * 60 + Number(second)) * 1e3 + Number(fraction.padEnd(3, "0").slice(0, 3));
+  return midnight + time;
+}
+
+// ../../frontend/packages/expressions/src/values.ts
+function isRecord(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+function kindOf(value) {
+  if (value === null || value === void 0) return "nothing";
+  if (Array.isArray(value)) return "a list";
+  switch (typeof value) {
+    case "string":
+      return "text";
+    case "number":
+      return "a number";
+    case "boolean":
+      return "on/off";
+    case "object":
+      return isRecord(value) ? "a record" : "not plain data";
+    default:
+      return "not plain data";
+  }
+}
+
+// ../../frontend/packages/expressions/src/functions.ts
+var ARTICLE2 = { text: "text", number: "a number", boolean: "on/off", date: "a date", money: "an amount of money", list: "a list", url: "a URL" };
+var wants = (kinds) => kinds.map((kind) => ARTICLE2[kind] ?? kind).join(" or ");
+function checkParameters(name2, parameters, args) {
+  const least = parameters.filter((parameter) => !parameter.optional).length;
+  if (args.length < least || args.length > parameters.length) {
+    const count4 = least === parameters.length ? `${least}` : `${least} to ${parameters.length}`;
+    return { problem: `${name2} takes ${count4} argument${parameters.length === 1 ? "" : "s"} (${parameters.map((parameter) => parameter.optional ? `${parameter.name}?` : parameter.name).join(", ")}), not ${args.length}` };
+  }
+  for (const [index3, arg] of args.entries()) {
+    const parameter = parameters[index3];
+    if (mayBeEmpty(arg.type)) return { arg: index3, code: "empty", problem: `${name2}'s ${parameter.name} may be empty here; give a fallback with ??` };
+    if (!fits(arg.type, { kinds: parameter.kinds })) return { arg: index3, code: "type", problem: `${name2}'s ${parameter.name} must be ${wants(parameter.kinds)}, not ${describeType(arg.type)}${hint(arg.type, parameter.kinds)}` };
+    if (parameter.oneOf) {
+      const value = arg.node.type === "literal" ? arg.node.value : void 0;
+      if (typeof value !== "string" || !parameter.oneOf.includes(value)) return { arg: index3, code: "arguments", problem: `${name2}'s ${parameter.name} is one of ${parameter.oneOf.map((option) => `'${option}'`).join(", ")}, written as it is` };
+    }
+  }
+  return null;
+}
+function hint(actual, kinds) {
+  if (!kinds.includes("text")) return "";
+  switch (required(actual).kind) {
+    case "number":
+      return "; format it with formatNumber(\u2026)";
+    case "date":
+      return "; format it with formatDate(\u2026)";
+    case "money":
+      return "; format it with formatMoney(\u2026)";
+    default:
+      return "";
+  }
+}
+function simple(spec) {
+  return {
+    name: spec.name,
+    group: spec.group,
+    description: spec.description,
+    arity: [spec.parameters.filter((parameter) => !parameter.optional).length, spec.parameters.length],
+    signature: `${spec.name}(${spec.parameters.map((parameter) => parameter.optional ? `${parameter.name}?` : parameter.name).join(", ")})`,
+    check: (args) => checkParameters(spec.name, spec.parameters, args) ?? spec.result,
+    run: spec.run
+  };
+}
+function text2(value, name2, what) {
+  if (typeof value === "string") return value;
+  throw new ExpressionError(value === null ? "empty" : "type", `${name2}'s ${what} must be text, not ${kindOf(value)}`);
+}
+function number2(value, name2, what) {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  throw new ExpressionError(value === null ? "empty" : "type", `${name2}'s ${what} must be a number, not ${kindOf(value)}`);
+}
+function integer(value, name2, what, min, max) {
+  const n = number2(value, name2, what);
+  if (!Number.isInteger(n) || n < min || n > max) throw new ExpressionError("range", `${name2}'s ${what} must be a whole number from ${min} to ${max}`);
+  return n;
+}
+function list(value, name2) {
+  if (Array.isArray(value)) return value;
+  throw new ExpressionError(value === null ? "empty" : "type", `${name2} needs a list, not ${kindOf(value)}`);
+}
+function withinResult(length, name2) {
+  if (length > LIMITS.result) throw new ExpressionError("range", `${name2} gives a text longer than ${LIMITS.result} characters`);
+}
+function result(value, name2) {
+  withinResult(value.length, name2);
+  return value;
+}
+var characters = (value) => Array.from(value);
+function readDate(value, name2) {
+  if (typeof value === "string") {
+    const day = ISO_DATE.test(value) ? readDay(value) : null;
+    if (day !== null) return { date: new Date(day), time: false };
+    const moment = ISO_DATE_TIME.test(value) ? readMoment(value) : null;
+    if (moment !== null) return { date: new Date(moment), time: true };
+  }
+  throw new ExpressionError(value === null ? "empty" : "type", `${name2} needs a date (such as 2026-10-18 or 2026-10-18T09:30:00Z), not ${typeof value === "string" ? `"${value.slice(0, 40)}"` : kindOf(value)}`);
+}
+var DATE_STYLES = ["short", "medium", "long", "full", "datetime", "time"];
+function shift(n, places) {
+  const [mantissa, exponent = "0"] = String(n).split("e");
+  return Number(`${mantissa}e${Number(exponent) + places}`);
+}
+var listOrText = (args, name2, index3 = 0) => {
+  const arg = args[index3];
+  if (mayBeEmpty(arg.type)) return { arg: index3, code: "empty", problem: `${name2}'s value may be empty here; give a fallback with ??` };
+  if (arg.type.kind === "list") return "list";
+  if (arg.type.kind === "text" || arg.type.kind === "url") return "text";
+  return { arg: index3, code: "type", problem: `${name2} takes a list or text, not ${describeType(arg.type)}` };
+};
+var arity = (name2, args, least, most, shape) => args.length < least || args.length > most ? { problem: `${name2} takes ${shape}, not ${args.length} argument${args.length === 1 ? "" : "s"}` } : null;
+var numberArgs = (name2, args, from) => {
+  for (let index3 = from; index3 < args.length; index3++) {
+    const type = args[index3].type;
+    if (mayBeEmpty(type)) return { arg: index3, code: "empty", problem: `${name2}'s argument may be empty here; give a fallback with ??` };
+    if (type.kind !== "number") return { arg: index3, code: "type", problem: `${name2} takes numbers, not ${describeType(type)}` };
+  }
+  return null;
+};
+var FUNCTION_LIST = [
+  // Formatting, per the page's locale.
+  simple({
+    name: "formatDate",
+    group: "format",
+    description: "A date as the page's language writes it: short, medium (the default), long or full; datetime adds the time, time shows only the time.",
+    parameters: [{ name: "date", kinds: ["date"] }, { name: "style", kinds: ["text"], optional: true, oneOf: DATE_STYLES }],
+    result: t.text,
+    run: ([value, style2 = "medium"], context) => {
+      const { date, time } = readDate(value, "formatDate");
+      if (typeof style2 !== "string" || !DATE_STYLES.includes(style2)) throw new ExpressionError("arguments", `formatDate's style is one of ${DATE_STYLES.join(", ")}`);
+      if (style2 === "time" && !time) throw new ExpressionError("type", "formatDate can't show the time of a date without one");
+      const timeZone = time ? context.timeZone : "UTC";
+      const options = style2 === "time" ? { timeStyle: "short", timeZone } : style2 === "datetime" ? { dateStyle: "medium", ...time ? { timeStyle: "short" } : {}, timeZone } : { dateStyle: style2, timeZone };
+      return context.formatter(`date:${style2}:${time ? "time" : "day"}:${timeZone}`, () => new Intl.DateTimeFormat(context.locale, options)).format(date);
+    }
+  }),
+  simple({
+    name: "formatNumber",
+    group: "format",
+    description: "A number as the page's language writes it (1.234,5 in Dutch), with as many decimals as given.",
+    parameters: [{ name: "number", kinds: ["number"] }, { name: "decimals", kinds: ["number"], optional: true }],
+    result: t.text,
+    run: ([value, decimals], context) => {
+      const n = number2(value, "formatNumber", "number");
+      const places = decimals === void 0 ? void 0 : integer(decimals, "formatNumber", "decimals", 0, 10);
+      const options = places === void 0 ? {} : { minimumFractionDigits: places, maximumFractionDigits: places };
+      return context.formatter(`number:${places ?? ""}`, () => new Intl.NumberFormat(context.locale, options)).format(n);
+    }
+  }),
+  simple({
+    name: "formatMoney",
+    group: "format",
+    description: "An amount of money ({ amount, currency }: minor units and an ISO 4217 code, SHADE's money type) as the page's language writes it: \u20AC 12,50.",
+    parameters: [{ name: "amount", kinds: ["money"] }],
+    result: t.text,
+    run: ([value], context) => {
+      if (!isRecord(value) || !Object.hasOwn(value, "amount") || !Object.hasOwn(value, "currency")) {
+        throw new ExpressionError(value === null ? "empty" : "type", `formatMoney needs an amount of money ({ amount, currency }), not ${kindOf(value)}`);
+      }
+      const cents = integer(value.amount, "formatMoney", "amount", -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
+      const currency = value.currency;
+      if (typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency)) throw new ExpressionError("type", "formatMoney needs a currency code such as EUR");
+      const format = context.formatter(`money:${currency}`, () => {
+        try {
+          return new Intl.NumberFormat(context.locale, { style: "currency", currency });
+        } catch {
+          throw new ExpressionError("range", `${currency} is not a currency`);
+        }
+      });
+      return format.format(cents / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2));
+    }
+  }),
+  {
+    name: "translate",
+    group: "format",
+    signature: "translate(key)",
+    arity: [1, 1],
+    description: "The site's own text for a key, in the page's language.",
+    check: (args, context) => {
+      const problem = checkParameters("translate", [{ name: "key", kinds: ["text"] }], args);
+      if (problem) return problem;
+      const key = args[0].node.type === "literal" ? args[0].node.value : void 0;
+      if (typeof key !== "string") return { arg: 0, code: "arguments", problem: "translate's key is written as it is, such as translate('cart.empty')" };
+      if (!context.translations) return { arg: 0, code: "arguments", problem: "Translations cannot be checked here: no translation keys were given" };
+      if (!context.translations.has(key)) return { arg: 0, code: "arguments", problem: `The site has no translation ${key}` };
+      return t.text;
+    },
+    run: ([key], context) => {
+      const name2 = text2(key, "translate", "key");
+      if (!Object.hasOwn(context.translations, name2)) throw new ExpressionError("translation", `There is no translation ${name2} in ${context.locale}`);
+      return text2(context.translations[name2], "translate", "translation");
+    }
+  },
+  // Text.
+  simple({ name: "lower", group: "text", description: "The text in lowercase.", parameters: [{ name: "text", kinds: ["text", "url"] }], result: t.text, run: ([value], context) => result(text2(value, "lower", "text").toLocaleLowerCase(context.locale), "lower") }),
+  simple({ name: "upper", group: "text", description: "The text in uppercase.", parameters: [{ name: "text", kinds: ["text", "url"] }], result: t.text, run: ([value], context) => result(text2(value, "upper", "text").toLocaleUpperCase(context.locale), "upper") }),
+  simple({ name: "trim", group: "text", description: "The text without spaces at its start and end.", parameters: [{ name: "text", kinds: ["text", "url"] }], result: t.text, run: ([value]) => text2(value, "trim", "text").trim() }),
+  simple({
+    name: "startsWith",
+    group: "text",
+    description: "Whether the text starts with the other.",
+    parameters: [{ name: "text", kinds: ["text", "url"] }, { name: "start", kinds: ["text", "url"] }],
+    result: t.boolean,
+    run: ([value, start]) => text2(value, "startsWith", "text").startsWith(text2(start, "startsWith", "start"))
+  }),
+  simple({
+    name: "replace",
+    group: "text",
+    description: "The text with every occurrence of one text replaced by another (plain text, not a pattern).",
+    parameters: [{ name: "text", kinds: ["text", "url"] }, { name: "search", kinds: ["text", "url"] }, { name: "replacement", kinds: ["text", "url"] }],
+    result: t.text,
+    run: ([value, search, replacement]) => {
+      const find = text2(search, "replace", "search");
+      if (!find) throw new ExpressionError("range", "replace needs a text to search for");
+      const source = text2(value, "replace", "text");
+      const by = text2(replacement, "replace", "replacement");
+      const parts = source.split(find);
+      withinResult(source.length + (parts.length - 1) * (by.length - find.length), "replace");
+      return parts.join(by);
+    }
+  }),
+  // Lists (and text, where both make sense).
+  {
+    name: "length",
+    group: "list",
+    signature: "length(listOrText)",
+    arity: [1, 1],
+    description: "How many items a list has, or characters a text.",
+    check: (args) => {
+      const problem = arity("length", args, 1, 1, "a list or a text");
+      if (problem) return problem;
+      const kind = listOrText(args, "length");
+      return typeof kind === "string" ? t.number : kind;
+    },
+    run: ([value]) => typeof value === "string" ? characters(value).length : list(value, "length").length
+  },
+  {
+    name: "isEmpty",
+    group: "list",
+    signature: "isEmpty(value)",
+    arity: [1, 1],
+    description: "Whether a list has no items, a text no characters, or a value (an image, a link, rich text) is nothing.",
+    check: (args) => {
+      const problem = arity("isEmpty", args, 1, 1, "a list, a text, an image, a link or rich text");
+      if (problem) return problem;
+      const type = args[0].type;
+      if (type.kind === "null") return t.boolean;
+      const kind = required(type).kind;
+      return ["list", "text", "url", "image", "link", "richtext"].includes(kind) ? t.boolean : { arg: 0, code: "type", problem: `isEmpty takes a list, a text, an image, a link or rich text, not ${describeType(type)}` };
+    },
+    run: ([value]) => {
+      if (value === null) return true;
+      if (typeof value === "string") return value.length === 0;
+      if (typeof value === "object" && !Array.isArray(value)) return false;
+      return list(value, "isEmpty").length === 0;
+    }
+  },
+  ...["first", "last"].map((name2) => ({
+    name: name2,
+    group: "list",
+    signature: `${name2}(list)`,
+    arity: [1, 1],
+    description: `The ${name2} item of a list, or nothing when it is empty.`,
+    check: (args) => {
+      const problem = arity(name2, args, 1, 1, "a list");
+      if (problem) return problem;
+      const type = args[0].type;
+      if (mayBeEmpty(type)) return { arg: 0, code: "empty", problem: `${name2}'s list may be empty here; give a fallback with ??` };
+      return type.kind === "list" ? optional(type.item) : { arg: 0, code: "type", problem: `${name2} takes a list, not ${describeType(type)}` };
+    },
+    run: ([value]) => {
+      const items = list(value, name2);
+      return (name2 === "first" ? items[0] : items.at(-1)) ?? null;
+    }
+  })),
+  {
+    name: "slice",
+    group: "list",
+    signature: "slice(listOrText, start, end?)",
+    arity: [2, 3],
+    description: "Part of a list or a text, from start up to (not including) end; negative counts from the end.",
+    check: (args) => {
+      const problem = arity("slice", args, 2, 3, "a list or a text, a start and an optional end") ?? numberArgs("slice", args, 1);
+      if (problem) return problem;
+      const kind = listOrText(args, "slice");
+      return typeof kind === "string" ? kind === "text" ? t.text : args[0].type : kind;
+    },
+    run: ([value, start, end]) => {
+      const from = integer(start, "slice", "start", -1e6, 1e6);
+      const to = end === void 0 ? void 0 : integer(end, "slice", "end", -1e6, 1e6);
+      if (typeof value === "string") return characters(value).slice(from, to).join("");
+      return list(value, "slice").slice(from, to);
+    }
+  },
+  {
+    name: "includes",
+    group: "list",
+    signature: "includes(listOrText, value)",
+    arity: [2, 2],
+    description: "Whether a list holds the value, or a text holds the other text.",
+    check: (args) => {
+      const problem = arity("includes", args, 2, 2, "a list or a text, and a value");
+      if (problem) return problem;
+      const kind = listOrText(args, "includes");
+      if (typeof kind !== "string") return kind;
+      const value = args[1].type;
+      if (kind === "text") return fits(value, { kinds: ["text", "url"] }) ? t.boolean : { arg: 1, code: "type", problem: `includes looks for text in a text, not ${describeType(value)}` };
+      const item = args[0].type.item;
+      if (!["text", "url", "number", "boolean", "date"].includes(required(item).kind)) return { arg: 0, code: "type", problem: `includes compares text, numbers, dates or on/off values, not ${describeType(item)}` };
+      return unify(item, value) && !mayBeEmpty(value) ? t.boolean : { arg: 1, code: "type", problem: `includes looks for ${describeType(item)} in this list, not ${describeType(value)}` };
+    },
+    run: ([value, needle]) => {
+      if (typeof value === "string") return value.includes(text2(needle, "includes", "value"));
+      return list(value, "includes").some((item) => item === needle);
+    }
+  },
+  {
+    name: "join",
+    group: "list",
+    signature: "join(list, separator?)",
+    arity: [1, 2],
+    description: 'A list of texts as one text, with a separator between them (", " by default).',
+    check: (args) => {
+      const problem = arity("join", args, 1, 2, "a list of text and an optional separator");
+      if (problem) return problem;
+      const type = args[0].type;
+      if (mayBeEmpty(type)) return { arg: 0, code: "empty", problem: "join's list may be empty here; give a fallback with ??" };
+      if (type.kind !== "list" || !fits(type.item, { kinds: ["text", "url"] })) return { arg: 0, code: "type", problem: `join takes a list of text, not ${describeType(type)}${type.kind === "list" ? hint(type.item, ["text"]) : ""}` };
+      const separator = args[1]?.type;
+      if (separator && !fits(separator, { kinds: ["text"] })) return { arg: 1, code: "type", problem: `join's separator must be text, not ${describeType(separator)}` };
+      return t.text;
+    },
+    run: ([value, separator = ", "]) => {
+      const glue = text2(separator, "join", "separator");
+      const items = list(value, "join").map((item, index3) => text2(item, "join", `item ${index3 + 1}`));
+      withinResult(items.reduce((sum, item) => sum + item.length, 0) + Math.max(0, items.length - 1) * glue.length, "join");
+      return items.join(glue);
+    }
+  },
+  // Math.
+  ...["min", "max"].map((name2) => ({
+    name: name2,
+    group: "math",
+    signature: `${name2}(a, b, \u2026) or ${name2}(list)`,
+    arity: [1, LIMITS.args],
+    description: `The ${name2 === "min" ? "smallest" : "largest"} of some numbers, or of a list of numbers.`,
+    check: (args) => {
+      const first = args[0]?.type;
+      if (args.length === 1 && first?.kind === "list") return fits(first.item, { kinds: ["number"] }) ? t.number : { arg: 0, code: "type", problem: `${name2} takes a list of numbers, not ${describeType(first)}` };
+      return arity(name2, args, 2, LIMITS.args, `2 to ${LIMITS.args} numbers or one list of numbers`) ?? numberArgs(name2, args, 0) ?? t.number;
+    },
+    run: (args) => {
+      if (args.length === 1 && !Array.isArray(args[0])) throw new ExpressionError("arguments", `${name2} takes 2 to ${LIMITS.args} numbers or one list of numbers`);
+      const values = args.length === 1 ? args[0] : args;
+      if (!values.length) throw new ExpressionError("empty", `${name2} of an empty list`);
+      let out = number2(values[0], name2, "number 1");
+      for (let index3 = 1; index3 < values.length; index3++) {
+        const value = number2(values[index3], name2, `number ${index3 + 1}`);
+        if (name2 === "min" ? value < out : value > out) out = value;
+      }
+      return Object.is(out, -0) ? 0 : out;
+    }
+  })),
+  simple({
+    name: "round",
+    group: "math",
+    description: "A number rounded to a whole number, or to as many decimals as given (halves round up).",
+    parameters: [{ name: "number", kinds: ["number"] }, { name: "decimals", kinds: ["number"], optional: true }],
+    result: t.number,
+    run: ([value, decimals]) => {
+      const n = number2(value, "round", "number");
+      const places = decimals === void 0 ? 0 : integer(decimals, "round", "decimals", 0, 10);
+      const rounded = shift(Math.round(shift(n, places)), -places);
+      if (!Number.isFinite(rounded)) throw new ExpressionError("range", "round gives a number out of range");
+      return Object.is(rounded, -0) ? 0 : rounded;
+    }
+  }),
+  ...["floor", "ceil", "abs"].map((name2) => simple({
+    name: name2,
+    group: "math",
+    description: { floor: "A number rounded down.", ceil: "A number rounded up.", abs: "A number without its sign." }[name2],
+    parameters: [{ name: "number", kinds: ["number"] }],
+    result: t.number,
+    run: ([value]) => {
+      const out = Math[name2](number2(value, name2, "number"));
+      return Object.is(out, -0) ? 0 : out;
+    }
+  }))
+];
+var FUNCTIONS = new Map(FUNCTION_LIST.map((fn) => [fn.name, fn]));
+
+// ../../frontend/packages/expressions/src/urls.ts
+var LINK_SCHEMES = ["http", "https", "mailto", "tel"];
+var WEB_SCHEMES = ["http", "https"];
+var NEVER_SCHEMES = /* @__PURE__ */ new Set(["javascript", "vbscript", "data", "file", "blob", "filesystem", "about"]);
+var MAX_URL = 2e3;
+var RELATIVE = /^(\/(?![/\\])|#|\?|\.\.?\/)/;
+var SCHEME = /^([a-z][a-z0-9+.-]*):/i;
+function hasUnsafeCharacter(url) {
+  for (const character of url) {
+    const code = character.codePointAt(0);
+    if (code <= 32 || code >= 127 && code <= 159 || character === "\\" || /\s/.test(character)) return true;
+  }
+  return false;
+}
+var schemeProblem = (scheme, schemes) => schemes.includes(scheme) && !NEVER_SCHEMES.has(scheme) ? null : `URLs with ${scheme}: are not allowed here (allowed: ${schemes.length ? schemes.map((s) => `${s}:`).join(", ") : "only addresses on the site"})`;
+function urlProblem(url, schemes) {
+  if (url.length === 0) return "A URL cannot be empty";
+  if (url.length > MAX_URL) return `A URL may be at most ${MAX_URL} characters`;
+  if (hasUnsafeCharacter(url)) return "A URL cannot contain spaces, control characters or backslashes";
+  if (RELATIVE.test(url)) return null;
+  if (schemes.length === 0) return "Only an address on the site is allowed here, starting with /";
+  const scheme = SCHEME.exec(url)?.[1]?.toLowerCase();
+  if (!scheme) return "A URL must start with a scheme (such as https://), /, #, ? or ./";
+  const problem = schemeProblem(scheme, schemes);
+  if (problem) return problem;
+  if ((scheme === "http" || scheme === "https") && !/^https?:\/\/[^/?#]/i.test(url)) return `A ${scheme} URL needs a host: ${scheme}://example.com`;
+  return null;
+}
+var MAX_KNOWN_URLS = 64;
+var TOO_MANY_URLS = `Too many possible URLs to check (more than ${MAX_KNOWN_URLS}); simplify the expression`;
+
+// ../../frontend/packages/expressions/src/formula.ts
+var FormulaSyntaxError = class extends Error {
+  start;
+  end;
+  constructor(message, start, end) {
+    super(message);
+    this.start = start;
+    this.end = end;
+  }
+};
+var OPERATORS = ["??", "==", "!=", "<=", ">=", "&&", "||", "<", ">", "+", "-", "*", "/", "%", "!", "?", ":", "(", ")", ",", "."];
+var NUMBER = /\d+(\.\d+)?([eE][+-]?\d+)?/y;
+var NAME = /[A-Za-z_][A-Za-z0-9_]*/y;
+var ESCAPES = { "\\": "\\", "'": "'", '"': '"', "n": "\n", "t": "	", "r": "\r" };
+function tokenize(source) {
+  const tokens = [];
+  let at = 0;
+  while (at < source.length) {
+    const char = source[at];
+    if (/\s/.test(char)) {
+      at++;
+      continue;
+    }
+    if (/\d/.test(char)) {
+      NUMBER.lastIndex = at;
+      const match = NUMBER.exec(source)[0];
+      const value = Number(match);
+      if (!Number.isFinite(value)) throw new FormulaSyntaxError("This number is too large", at, at + match.length);
+      tokens.push({ kind: "number", value, start: at, end: at + match.length });
+      at += match.length;
+      if (/[A-Za-z_]/.test(source[at] ?? "")) throw new FormulaSyntaxError("A number is followed by a space or an operator", at, at + 1);
+      continue;
+    }
+    if (/[A-Za-z_]/.test(char)) {
+      NAME.lastIndex = at;
+      const match = NAME.exec(source)[0];
+      if (!IDENTIFIER.test(match)) throw new FormulaSyntaxError("A name has at most 64 characters", at, at + match.length);
+      tokens.push({ kind: "name", value: match, start: at, end: at + match.length });
+      at += match.length;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      const start = at;
+      let value = "";
+      at++;
+      for (; ; ) {
+        if (at >= source.length) throw new FormulaSyntaxError("This text is not closed", start, source.length);
+        const next = source[at];
+        if (next === char) break;
+        if (next === "\n") throw new FormulaSyntaxError("A text stays on one line (write \\n for a new line)", start, at);
+        if (next === "\\") {
+          const code = source[at + 1] ?? "";
+          if (code === "u" && /^[0-9a-fA-F]{4}$/.test(source.slice(at + 2, at + 6))) {
+            value += String.fromCharCode(Number.parseInt(source.slice(at + 2, at + 6), 16));
+            at += 6;
+            continue;
+          }
+          if (!Object.hasOwn(ESCAPES, code)) throw new FormulaSyntaxError(`\\${code} is not an escape; use \\\\, \\', \\", \\n, \\t, \\r or \\uXXXX`, at, at + 2);
+          value += ESCAPES[code];
+          at += 2;
+          continue;
+        }
+        value += next;
+        at++;
+      }
+      at++;
+      tokens.push({ kind: "string", value, start, end: at });
+      continue;
+    }
+    const op = OPERATORS.find((candidate) => source.startsWith(candidate, at));
+    if (op) {
+      tokens.push({ kind: "op", value: op, start: at, end: at + op.length });
+      at += op.length;
+      continue;
+    }
+    const advice = {
+      "=": "use == to compare",
+      "&": 'use && for "and"',
+      "|": 'use || for "or"',
+      "[": "read list items with first(\u2026), last(\u2026) or slice(\u2026)",
+      "`": `write text between ' or "`
+    };
+    throw new FormulaSyntaxError(`Unexpected ${char}${Object.hasOwn(advice, char) ? `: ${advice[char]}` : ""}`, at, at + 1);
+  }
+  tokens.push({ kind: "end", value: "", start: source.length, end: source.length });
+  return tokens;
+}
+var PRECEDENCE = {
+  "??": 2,
+  "||": 3,
+  "&&": 4,
+  "==": 5,
+  "!=": 5,
+  "<": 6,
+  "<=": 6,
+  ">": 6,
+  ">=": 6,
+  "+": 7,
+  "-": 7,
+  "*": 8,
+  "/": 8,
+  "%": 8
+};
+var TERNARY = 1;
+var MAX_NESTING = LIMITS.depth * 3 + 8;
+function parseFormula(source) {
+  if (typeof source !== "string") return { ok: false, problem: { message: "A formula is text", key: "expressions.errors.formulaIsText", start: 0, end: 0 } };
+  if (source.length > LIMITS.formula) return { ok: false, problem: { message: `A formula has at most ${LIMITS.formula} characters`, start: LIMITS.formula, end: source.length } };
+  const spans = /* @__PURE__ */ new WeakMap();
+  let tokens;
+  try {
+    tokens = tokenize(source);
+  } catch (error) {
+    if (error instanceof FormulaSyntaxError) return { ok: false, problem: { message: error.message, start: error.start, end: error.end } };
+    throw error;
+  }
+  let index3 = 0;
+  let nesting = 0;
+  const peek = () => tokens[index3];
+  const next = () => tokens[index3++];
+  const isOp = (value) => peek().kind === "op" && peek().value === value;
+  const expect = (value, what) => {
+    const token = next();
+    if (token.kind !== "op" || token.value !== value) throw new FormulaSyntaxError(`Expected ${what}${describe(token)}`, token.start, Math.max(token.end, token.start + 1));
+    return token;
+  };
+  const describe = (token) => token.kind === "end" ? " before the end" : `, not ${token.kind === "string" ? "a text" : token.kind === "number" ? "a number" : `"${token.value}"`}`;
+  const mark = (node, start, end) => {
+    spans.set(node, { start, end });
+    return node;
+  };
+  const spanOf = (node) => spans.get(node);
+  const deeper = (token) => {
+    if (++nesting > MAX_NESTING) throw new FormulaSyntaxError(`A formula may be nested at most ${LIMITS.depth} levels deep`, token.start, token.end);
+  };
+  const expression2 = () => {
+    deeper(peek());
+    const test = binary2(TERNARY + 1);
+    let out = test;
+    if (isOp("?")) {
+      next();
+      const then = expression2();
+      expect(":", ": and the value when the condition is false");
+      const otherwise = expression2();
+      out = mark({ type: "conditional", test, then, else: otherwise }, spanOf(test).start, spanOf(otherwise).end);
+    }
+    nesting--;
+    return out;
+  };
+  const binary2 = (least) => {
+    let left = prefix();
+    for (; ; ) {
+      const token = peek();
+      if (token.kind !== "op" || !BINARY_OPERATORS.includes(token.value)) return left;
+      const operator = token.value;
+      const precedence = PRECEDENCE[operator];
+      if (precedence < least) return left;
+      next();
+      deeper(token);
+      const right = binary2(precedence + 1);
+      nesting--;
+      left = mark({ type: "binary", operator, left, right }, spanOf(left).start, spanOf(right).end);
+    }
+  };
+  const prefix = () => {
+    const token = peek();
+    if (token.kind === "op" && (token.value === "!" || token.value === "-")) {
+      next();
+      deeper(token);
+      const operand = prefix();
+      nesting--;
+      if (token.value === "-" && operand.type === "literal" && typeof operand.value === "number") {
+        return mark({ type: "literal", value: operand.value === 0 ? 0 : -operand.value }, token.start, spanOf(operand).end);
+      }
+      return mark({ type: "unary", operator: token.value, operand }, token.start, spanOf(operand).end);
+    }
+    return postfix();
+  };
+  const postfix = () => {
+    const node = primary();
+    if (!isOp(".")) return node;
+    const keys = [];
+    let end = spanOf(node).end;
+    while (isOp(".")) {
+      next();
+      const key = next();
+      if (key.kind !== "name") throw new FormulaSyntaxError(`Expected a field name after .${describe(key)}`, key.start, Math.max(key.end, key.start + 1));
+      keys.push(key.value);
+      end = key.end;
+    }
+    if (node.type === "literal") throw new FormulaSyntaxError("A literal has no fields", spanOf(node).start, end);
+    if (node.type === "path") return mark({ ...node, keys: [...node.keys, ...keys] }, spanOf(node).start, end);
+    if (node.type === "member") return mark({ ...node, keys: [...node.keys, ...keys] }, spanOf(node).start, end);
+    return mark({ type: "member", object: node, keys }, spanOf(node).start, end);
+  };
+  const primary = () => {
+    const token = next();
+    switch (token.kind) {
+      case "number":
+        return mark({ type: "literal", value: token.value }, token.start, token.end);
+      case "string":
+        return mark({ type: "literal", value: token.value }, token.start, token.end);
+      case "name": {
+        if (KEYWORDS.has(token.value)) return mark({ type: "literal", value: token.value === "null" ? null : token.value === "true" }, token.start, token.end);
+        if (isOp("(")) {
+          next();
+          const args = [];
+          if (!isOp(")")) {
+            for (; ; ) {
+              args.push(expression2());
+              if (!isOp(",")) break;
+              next();
+            }
+          }
+          const close = expect(")", ") to close the call");
+          return mark({ type: "call", name: token.value, args }, token.start, close.end);
+        }
+        return mark({ type: "path", root: token.value, keys: [] }, token.start, token.end);
+      }
+      case "op":
+        if (token.value === "(") {
+          const inner = expression2();
+          const close = expect(")", ") to close the parenthesis");
+          spans.set(inner, { start: token.start, end: close.end });
+          return inner;
+        }
+        throw new FormulaSyntaxError(`Unexpected "${token.value}"`, token.start, token.end);
+      case "end":
+        throw new FormulaSyntaxError(source.trim() ? "The formula ends too early" : "The formula is empty", token.start, token.end);
+    }
+  };
+  let parsed;
+  try {
+    parsed = expression2();
+    const rest = peek();
+    if (rest.kind !== "end") throw new FormulaSyntaxError(`Unexpected ${rest.kind === "op" ? `"${rest.value}"` : rest.kind === "name" ? rest.value : "value"}: an operator or the end was expected`, rest.start, rest.end);
+  } catch (error) {
+    if (error instanceof FormulaSyntaxError) return { ok: false, problem: { message: error.message, start: error.start, end: error.end } };
+    throw error;
+  }
+  const read = readExpression(parsed);
+  const byPath = pathSpans(parsed, (node) => spans.get(node) ?? { start: 0, end: source.length });
+  if (!read.ok) {
+    const issue = read.issues[0];
+    const span = closestSpan(byPath, issue.path) ?? { start: 0, end: source.length };
+    return { ok: false, problem: { message: issue.message, ...span } };
+  }
+  return { ok: true, expression: read.expression, spans: byPath };
+}
+function closestSpan(spans, path2) {
+  for (let at = path2; ; at = at.includes(".") ? at.slice(0, at.lastIndexOf(".")) : "") {
+    if (Object.hasOwn(spans, at)) return spans[at];
+    if (!at) return void 0;
+  }
+}
+function pathSpans(expression2, spanOf) {
+  const out = {};
+  const stack2 = [{ node: expression2, path: "" }];
+  while (stack2.length) {
+    const { node, path: path2 } = stack2.pop();
+    out[path2] = spanOf(node);
+    for (const [key, child] of childrenOf(node)) stack2.push({ node: child, path: path2 ? `${path2}.${key}` : key });
+  }
+  return out;
+}
+
+// ../../frontend/packages/tree/src/nodes.ts
+import * as z6 from "zod";
+
+// ../../frontend/packages/tree/src/embed.ts
+var MAX_EMBED = 2e4;
+var SCRIPT_TAG = /<\s*\/?\s*script/i;
+var EVENT_ATTRIBUTE = /[\s"'/]on[a-z]+\s*=/i;
+var SCRIPT_URL = /(?:java|vb)script\s*:/i;
+var SRCDOC = /[\s"'/]srcdoc\s*=/i;
+var CHARACTER_REFERENCE = /&#(?:x([0-9a-f]+)|([0-9]+));?|&(tab|newline|colon|amp|quot|apos|lt|gt|nbsp);/gi;
+var NAMED = { tab: "	", newline: "\n", colon: ":", amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: "\xA0" };
+var URL_DROPPED = /[\t\n\r]/g;
+function decodeCharacterReference(digits, radix) {
+  const significant = digits.replace(/^0+/, "");
+  const code = significant.length > 8 ? Infinity : Number.parseInt(significant || "0", radix);
+  return code > 0 && code <= 1114111 && !(code >= 55296 && code <= 57343) ? String.fromCodePoint(code) : "\uFFFD";
+}
+function asUrlText(html) {
+  return html.replace(CHARACTER_REFERENCE, (_, hex, decimal, name2) => hex ? decodeCharacterReference(hex, 16) : decimal ? decodeCharacterReference(decimal, 10) : NAMED[name2.toLowerCase()]).replace(URL_DROPPED, "");
+}
+function embedProblem(html) {
+  if (html.length > MAX_EMBED) return `An embed may hold at most ${MAX_EMBED} characters`;
+  if (SCRIPT_TAG.test(html)) return "An embed cannot contain scripts";
+  if (EVENT_ATTRIBUTE.test(html)) return "An embed cannot contain event handler attributes (on\u2026)";
+  if (SCRIPT_URL.test(html) || SCRIPT_URL.test(asUrlText(html))) return "An embed cannot contain javascript: or vbscript: URLs";
+  if (SRCDOC.test(html)) return "An embed cannot contain srcdoc";
+  return null;
+}
+
+// ../../frontend/packages/tree/src/events.ts
+import * as z5 from "zod";
+
+// ../../frontend/packages/tree/src/expression.ts
+import * as z3 from "zod";
+
+// ../../frontend/packages/tree/src/names.ts
+import * as z2 from "zod";
+var OBJECT_MEMBERS = FORBIDDEN_NAMES;
+var isObjectMember = (name2) => OBJECT_MEMBERS.has(name2);
+var notObjectMember = (name2) => !isObjectMember(name2);
+var RESERVED = "This name is reserved (constructor, prototype, toString and the like)";
+var NodeId = z2.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).refine(notObjectMember, RESERVED);
+var Name = z2.string().min(1).max(64).regex(/^[a-z][A-Za-z0-9]*$/, "A name such as product or heroImage").refine(notObjectMember, RESERVED);
+var ComponentName = z2.string().min(1).max(64).regex(/^([a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)?|shade:[a-z][a-z0-9-]*)$/).refine((name2) => name2.replace(/^shade:/, "").split(".").every(notObjectMember), RESERVED);
+var ClassId = z2.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).refine(notObjectMember, RESERVED);
+var LanguageCode = z2.string().regex(/^[a-z]{2,3}(-[A-Z]{2})?$/, "A language code such as nl, en or nl-BE");
+
+// ../../frontend/packages/tree/src/expression.ts
+var Expression = z3.custom().superRefine((value, context) => {
+  const read = readExpression(value);
+  if (read.ok) return;
+  for (const issue of read.issues) context.addIssue({ code: "custom", message: issue.message, path: issue.path ? issue.path.split(".").map((part2) => /^\d+$/.test(part2) ? Number(part2) : part2) : [] });
+});
+var SCOPE_ROOTS = ["entry", "site", "page", "visitor", "props", "state", "event"];
+var RESERVED_NAMES = [.../* @__PURE__ */ new Set([...SCOPE_ROOTS, "page", "locale", "data", "sources", ...JS_RESERVED, ...OBJECT_MEMBERS])];
+var EVENT_TYPE = t.object({ value: t.text, checked: t.boolean });
+var SEARCH_RESULT_TYPE = t.object({ title: t.text, url: t.url, excerpt: t.text });
+var PAGE_TYPE = t.object({ id: t.text, language: t.text, languages: t.list(t.object({ code: t.text, name: t.text, url: t.url, current: t.boolean })) });
+var ACCOUNT_USER_TYPE = t.object({ name: t.text, email: t.text });
+var SOCKET_TYPE_VALUE = t.object({ status: t.text, count: t.number, type: t.text });
+var STATE_TYPES = { text: t.text, number: t.number, boolean: t.boolean, searchResult: SEARCH_RESULT_TYPE };
+
+// ../../frontend/packages/tree/src/values.ts
+import * as z4 from "zod";
+var BindingObject = z4.strictObject({
+  kind: z4.literal("binding"),
+  expression: Expression
+});
+function valueOf(literal7) {
+  return z4.discriminatedUnion("kind", [
+    z4.strictObject({ kind: z4.literal("literal"), value: literal7 }),
+    BindingObject
+  ]);
+}
+var MAX_TEXT = 1e4;
+var Translated = z4.record(LanguageCode, z4.string().max(MAX_TEXT)).refine((text5) => Object.keys(text5).length > 0, "A text needs at least one language");
+var EntryLinkObject = z4.strictObject({
+  kind: z4.literal("entry"),
+  collection: z4.string().max(64).regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/),
+  id: z4.uuid(),
+  anchor: z4.string().max(64).regex(/^[A-Za-z][\w-]*$/).optional()
+});
+var EntryLink = EntryLinkObject;
+var LinkLiteral = z4.discriminatedUnion("kind", [
+  EntryLinkObject.extend({ newTab: z4.boolean().optional() }),
+  z4.strictObject({
+    kind: z4.literal("url"),
+    url: z4.string().superRefine((url, context) => {
+      const problem = urlProblem(url, LINK_SCHEMES);
+      if (problem) context.addIssue({ code: "custom", message: problem });
+    }),
+    newTab: z4.boolean().optional()
+  })
+]);
+var ImageLiteral = z4.strictObject({ mediaId: z4.uuid() });
+var SourceName = z4.string().max(100).regex(/^(collection:[a-z][a-z0-9-]*|[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*)$/);
+var MAX_SOURCE_PARAMETERS = 32;
+var ParameterName = z4.string().min(1).max(64).regex(/^[A-Za-z][\w-]*$/).refine((name2) => !isObjectMember(name2), "This name is reserved");
+var SourceLiteral = z4.strictObject({
+  source: SourceName,
+  parameters: z4.record(ParameterName, z4.json()).refine((parameters) => Object.keys(parameters).length <= MAX_SOURCE_PARAMETERS, `A source takes at most ${MAX_SOURCE_PARAMETERS} parameters`).optional()
+});
+
+// ../../frontend/packages/tree/src/events.ts
+var EVENT_NAMES = ["click", "submit", "change", "input", "keydown", "load"];
+var ACCOUNT_STEPS = ["session", "signIn", "signUp", "signOut", "forgotPassword", "resetPassword", "confirm", "deleteAccount", "downloadData"];
+var EVENT_KEYS = ["Enter", "Escape", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "Tab"];
+var ROUTE_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+var MAX_EVENTS = 8;
+var MAX_ACTIONS = 16;
+var MAX_BODY_FIELDS = 16;
+var PluginName = z5.string().max(64).regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "A plugin name such as wishlist or opening-hours");
+var RoutePath = z5.string().max(200).regex(/^(\/[A-Za-z0-9_-]+)+$|^\/$/, "A route such as /items or /items/featured");
+var SocketPath = z5.string().max(200).regex(/^(\/[A-Za-z0-9_-]+|\/:[A-Za-z][A-Za-z0-9]*)+$/, "A socket path such as /live or /rooms/:room");
+var SocketType = z5.string().regex(/^[A-Za-z][A-Za-z0-9_.:-]{0,39}$/, "A message type of letters, digits and _.:-");
+var InteractionId = z5.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).refine((id2) => !isObjectMember(id2), "This name is reserved");
+var FormId = z5.string().min(1).max(64).regex(/^[A-Za-z][\w-]{0,63}$/);
+var NavigateTarget = valueOf(z5.string().max(2e3).superRefine((url, context) => {
+  const problem = urlProblem(url, LINK_SCHEMES);
+  if (problem) context.addIssue({ code: "custom", message: problem });
+}));
+var Action = z5.discriminatedUnion("action", [
+  z5.strictObject({ action: z5.literal("setState"), state: Name, value: Expression }),
+  z5.strictObject({ action: z5.literal("toggleState"), state: Name }),
+  z5.strictObject({ action: z5.literal("navigate"), to: NavigateTarget }),
+  z5.strictObject({ action: z5.literal("submitForm"), form: FormId }),
+  z5.strictObject({ action: z5.literal("searchSite"), query: Expression, results: Name }),
+  z5.strictObject({
+    action: z5.literal("callRoute"),
+    plugin: PluginName,
+    route: RoutePath,
+    method: z5.enum(ROUTE_METHODS),
+    query: z5.record(Name, Expression).refine((query) => Object.keys(query).length <= MAX_BODY_FIELDS, `A route call sends at most ${MAX_BODY_FIELDS} fields in its address`).optional(),
+    body: z5.record(Name, Expression).refine((body) => Object.keys(body).length <= MAX_BODY_FIELDS, `A route call sends at most ${MAX_BODY_FIELDS} fields`).optional(),
+    form: z5.union([z5.literal(true), FormId]).optional(),
+    result: Name.optional(),
+    status: Name.optional(),
+    idempotent: z5.literal(true).optional(),
+    challenge: z5.literal(true).optional(),
+    repeat: z5.strictObject({ every: z5.number().int().min(2).max(60), while: Expression, realtime: z5.literal(true).optional() }).optional()
+  }),
+  z5.strictObject({ action: z5.literal("playInteraction"), interaction: InteractionId }),
+  // What `text` gives, on the visitor's clipboard: a code to share, an address. `status` (text) says `copied` or
+  // `failed`. Only on a visitor's gesture: never on `load`.
+  z5.strictObject({ action: z5.literal("copyText"), text: Expression, status: Name.optional() }),
+  z5.strictObject({ action: z5.literal("account"), step: z5.enum(ACCOUNT_STEPS), status: Name, account: Name.optional(), form: FormId.optional() }),
+  z5.strictObject({
+    action: z5.literal("listenSocket"),
+    plugin: PluginName,
+    path: SocketPath,
+    socket: Name,
+    params: z5.record(Name, Expression).refine((params) => Object.keys(params).length <= MAX_BODY_FIELDS, `A socket path has at most ${MAX_BODY_FIELDS} parameters`).optional(),
+    then: z5.lazy(() => z5.array(Action).min(1).max(4)).optional()
+  }),
+  z5.strictObject({
+    action: z5.literal("sendSocket"),
+    socket: Name,
+    type: SocketType,
+    data: z5.record(Name, Expression).refine((data) => Object.keys(data).length <= MAX_BODY_FIELDS, `A socket message sends at most ${MAX_BODY_FIELDS} fields`).optional()
+  })
+]);
+var EventHandler = z5.strictObject({
+  on: z5.enum(EVENT_NAMES),
+  key: z5.enum(EVENT_KEYS).optional(),
+  actions: z5.array(Action).min(1).max(MAX_ACTIONS)
+}).refine((handler) => handler.key === void 0 || handler.on === "keydown", { message: "Only a keydown is narrowed to a key", params: { key: "tree.errors.keyOnlyOnKeydown" }, path: ["key"] });
+var EventHandlers = z5.array(EventHandler).min(1).max(MAX_EVENTS);
+
+// ../../frontend/packages/tree/src/dom-names.ts
+var DOM_PROPERTIES = [
+  // Object.prototype
+  "constructor",
+  "hasOwnProperty",
+  "isPrototypeOf",
+  "propertyIsEnumerable",
+  "toLocaleString",
+  "toString",
+  "valueOf",
+  "prototype",
+  // EventTarget, Node, Element, HTMLElement
+  "addEventListener",
+  "removeEventListener",
+  "dispatchEvent",
+  "attributes",
+  "children",
+  "childNodes",
+  "childElementCount",
+  "firstChild",
+  "lastChild",
+  "firstElementChild",
+  "lastElementChild",
+  "nextSibling",
+  "previousSibling",
+  "nextElementSibling",
+  "previousElementSibling",
+  "parentNode",
+  "parentElement",
+  "nodeName",
+  "nodeType",
+  "nodeValue",
+  "ownerDocument",
+  "baseURI",
+  "isConnected",
+  "textContent",
+  "innerHTML",
+  "outerHTML",
+  "innerText",
+  "outerText",
+  "appendChild",
+  "removeChild",
+  "insertBefore",
+  "replaceChild",
+  "cloneNode",
+  "contains",
+  "normalize",
+  "hasChildNodes",
+  "getRootNode",
+  "querySelector",
+  "querySelectorAll",
+  "getAttribute",
+  "setAttribute",
+  "removeAttribute",
+  "hasAttribute",
+  "toggleAttribute",
+  "getAttributeNode",
+  "setAttributeNode",
+  "getElementsByTagName",
+  "getElementsByClassName",
+  "insertAdjacentHTML",
+  "insertAdjacentElement",
+  "insertAdjacentText",
+  "className",
+  "classList",
+  "id",
+  "tagName",
+  "localName",
+  "namespaceURI",
+  "prefix",
+  "slot",
+  "style",
+  "dataset",
+  "shadowRoot",
+  "attachShadow",
+  "append",
+  "prepend",
+  "remove",
+  "before",
+  "after",
+  "replaceWith",
+  "replaceChildren",
+  "matches",
+  "closest",
+  "focus",
+  "blur",
+  "click",
+  "hidden",
+  "title",
+  "lang",
+  "dir",
+  "nonce",
+  "tabIndex",
+  "accessKey",
+  "draggable",
+  "inert",
+  "contentEditable",
+  "isContentEditable",
+  "offsetParent",
+  "part",
+  "setHTMLUnsafe",
+  "getHTML",
+  // HTMLFormElement
+  "acceptCharset",
+  "action",
+  "autocomplete",
+  "elements",
+  "encoding",
+  "enctype",
+  "length",
+  "method",
+  "name",
+  "noValidate",
+  "target",
+  "rel",
+  "relList",
+  "submit",
+  "requestSubmit",
+  "reset",
+  "checkValidity",
+  "reportValidity",
+  // Document
+  "URL",
+  "documentURI",
+  "domain",
+  "cookie",
+  "referrer",
+  "location",
+  "lastModified",
+  "readyState",
+  "body",
+  "head",
+  "images",
+  "embeds",
+  "plugins",
+  "links",
+  "forms",
+  "scripts",
+  "anchors",
+  "applets",
+  "all",
+  "currentScript",
+  "defaultView",
+  "documentElement",
+  "implementation",
+  "characterSet",
+  "charset",
+  "inputEncoding",
+  "contentType",
+  "doctype",
+  "activeElement",
+  "designMode",
+  "open",
+  "close",
+  "write",
+  "writeln",
+  "execCommand",
+  "createElement",
+  "createElementNS",
+  "createTextNode",
+  "createEvent",
+  "createRange",
+  "createComment",
+  "createDocumentFragment",
+  "createAttribute",
+  "getElementById",
+  "getElementsByName",
+  "getSelection",
+  "importNode",
+  "adoptNode",
+  "hasFocus",
+  "fonts",
+  "styleSheets",
+  "adoptedStyleSheets",
+  "visibilityState",
+  "fullscreenElement",
+  "scrollingElement",
+  "compatMode",
+  "evaluate",
+  "timeline",
+  // Window. Not `top`: it can't be overridden (unforgeable), and `#top` is the usual back-to-top anchor.
+  "window",
+  "self",
+  "parent",
+  "opener",
+  "frames",
+  "frameElement",
+  "document",
+  "history",
+  "navigation",
+  "navigator",
+  "origin",
+  "status",
+  "closed",
+  "localStorage",
+  "sessionStorage",
+  "indexedDB",
+  "crypto",
+  "performance",
+  "screen",
+  "alert",
+  "confirm",
+  "prompt",
+  "print",
+  "stop",
+  "postMessage",
+  "fetch",
+  "setTimeout",
+  "setInterval",
+  "clearTimeout",
+  "clearInterval",
+  "queueMicrotask",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+  "eval",
+  "globalThis",
+  "customElements",
+  "trustedTypes",
+  "isSecureContext",
+  "crossOriginIsolated",
+  "caches",
+  "console",
+  "external",
+  "event",
+  "scheduler",
+  "cookieStore",
+  "innerWidth",
+  "innerHeight",
+  "scrollX",
+  "scrollY",
+  "scrollTo",
+  "scrollBy",
+  "scroll",
+  "atob",
+  "btoa",
+  "structuredClone",
+  "getComputedStyle",
+  "matchMedia",
+  "visualViewport",
+  "devicePixelRatio",
+  "speechSynthesis",
+  "clientInformation"
+];
+var DOM_PROPERTY_NAMES = new Set(DOM_PROPERTIES);
+var isDomPropertyName = (value) => DOM_PROPERTY_NAMES.has(value);
+var BOUND_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+var isBoundNameAllowed = (value) => value.length <= 64 && BOUND_NAME.test(value) && !isDomPropertyName(value);
+
+// ../../frontend/packages/tree/src/html.ts
+var text3 = { kind: "text" };
+var str = { kind: "string" };
+var bool = { kind: "boolean" };
+var id = { kind: "id" };
+var ids = { kind: "ids" };
+var name = { kind: "name" };
+var int = (min, max) => ({ kind: "number", min, max, integer: true });
+var num = { kind: "number" };
+var oneOf = (...values) => ({ kind: "enum", values });
+var webUrl = { kind: "url", schemes: WEB_SCHEMES };
+var mediaFile = (...accept) => ({ kind: "media", accept });
+var linkUrl = { kind: "url", schemes: LINK_SCHEMES, entries: true };
+var liveRole = { role: oneOf("status", "alert") };
+var GLOBAL_ATTRIBUTES = {
+  "id": id,
+  "title": text3,
+  "lang": { kind: "language" },
+  "dir": oneOf("ltr", "rtl", "auto"),
+  // Only 0 (in the tab order) and -1 (focusable by script): a positive tabindex breaks the page's focus order.
+  "tabindex": int(-1, 0),
+  "translate": oneOf("yes", "no"),
+  "aria-label": text3,
+  "aria-labelledby": ids,
+  "aria-describedby": ids,
+  "aria-hidden": oneOf("true"),
+  // Which item of a set is the current one: the menu's link to the page shown (`page`), bound to its `current`.
+  "aria-current": { kind: "enum", values: ["page", "step", "location", "date", "time", "true"], bindable: true }
+};
+var HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"];
+var SECTIONING = ["article", "aside", "nav", "section"];
+var flow = (spec = {}) => ({ phrasing: false, content: "flow", ...spec });
+var phrasing = (spec = {}) => ({ phrasing: true, content: "phrasing", ...spec });
+var block = (spec = {}) => ({ phrasing: false, content: "phrasing", ...spec });
+var empty = (spec = {}) => ({ phrasing: true, content: "none", ...spec });
+var media = {
+  controls: bool,
+  muted: bool,
+  loop: bool,
+  autoplay: bool,
+  preload: oneOf("none", "metadata", "auto")
+};
+var formControl = { name: { kind: "name", bindable: true }, disabled: bool, required: bool, autocomplete: str };
+var TAGS = {
+  // Sections and landmarks.
+  header: flow({ notInside: ["header", "footer", "main"] }),
+  footer: flow({ notInside: ["header", "footer", "main"] }),
+  main: flow(),
+  nav: flow({ notInside: ["main"] }),
+  section: flow({ attributes: liveRole }),
+  article: flow({ notInside: ["main"] }),
+  aside: flow({ notInside: ["main"] }),
+  search: flow(),
+  address: flow({ notInside: [...HEADINGS, ...SECTIONING, "header", "footer", "address"] }),
+  hgroup: { phrasing: false, content: { only: [...HEADINGS, "p"] } },
+  ...Object.fromEntries(HEADINGS.map((tag) => [tag, block()])),
+  // Grouping.
+  div: flow({ attributes: liveRole }),
+  p: block({ attributes: liveRole }),
+  pre: block(),
+  blockquote: flow({ attributes: { cite: webUrl } }),
+  figure: flow(),
+  figcaption: flow({ parents: ["figure"] }),
+  ul: { phrasing: false, content: { only: ["li"] } },
+  ol: { phrasing: false, content: { only: ["li"] }, attributes: { start: int(-1e6, 1e6), reversed: bool, type: oneOf("1", "a", "A", "i", "I") } },
+  li: flow({ parents: ["ul", "ol"], attributes: { value: int(-1e6, 1e6) } }),
+  dl: { phrasing: false, content: { only: ["dt", "dd", "div"] } },
+  // A `div` groups a term with its descriptions only directly in a `dl`.
+  dt: flow({ parents: ["dl", "div"], parentsIn: { div: ["dl"] }, notInside: [...HEADINGS, ...SECTIONING, "header", "footer"] }),
+  dd: flow({ parents: ["dl", "div"], parentsIn: { div: ["dl"] } }),
+  hr: { phrasing: false, content: "none" },
+  // Text.
+  a: {
+    phrasing: true,
+    content: "transparent",
+    interactive: "href",
+    noInteractiveInside: true,
+    notInside: ["a"],
+    attributes: {
+      href: linkUrl,
+      target: oneOf("_self", "_blank"),
+      rel: { kind: "tokens", values: ["nofollow", "noopener", "noreferrer", "sponsored", "ugc", "external", "me"] },
+      hreflang: { kind: "language" },
+      download: bool
+    }
+  },
+  span: phrasing({ attributes: liveRole }),
+  strong: phrasing(),
+  em: phrasing(),
+  b: phrasing(),
+  i: phrasing(),
+  u: phrasing(),
+  s: phrasing(),
+  small: phrasing(),
+  mark: phrasing(),
+  code: phrasing(),
+  kbd: phrasing(),
+  samp: phrasing(),
+  var: phrasing(),
+  sub: phrasing(),
+  sup: phrasing(),
+  abbr: phrasing(),
+  cite: phrasing(),
+  bdi: phrasing(),
+  q: phrasing({ attributes: { cite: webUrl } }),
+  dfn: phrasing({ notInside: ["dfn"] }),
+  time: phrasing({ attributes: { datetime: str } }),
+  data: phrasing({ attributes: { value: str } }),
+  ins: { phrasing: true, content: "transparent", attributes: { cite: webUrl, datetime: str } },
+  del: { phrasing: true, content: "transparent", attributes: { cite: webUrl, datetime: str } },
+  br: empty(),
+  wbr: empty(),
+  // Media. An image is a media library image or a file on the site, never another host's; its srcset (and its other
+  // formats) are the renderer's (B4), from the media library, and `sizes` tells the browser which of them to pick. Audio, video and their tracks: the media library, the site or https.
+  img: empty({
+    attributes: {
+      src: { kind: "image" },
+      alt: text3,
+      // Which of the media library's sizes the browser picks (B4 writes the `srcset`); default `100vw`.
+      sizes: { kind: "string", max: 500 },
+      width: int(1, 1e4),
+      height: int(1, 1e4),
+      loading: oneOf("lazy", "eager"),
+      decoding: oneOf("async", "sync", "auto")
+    }
+  }),
+  picture: { phrasing: true, content: { only: ["source", "img"] } },
+  source: { phrasing: false, content: "none", parents: ["picture", "audio", "video"], attributes: { src: mediaFile("video/*", "audio/*"), type: str, media: str } },
+  track: {
+    phrasing: false,
+    content: "none",
+    parents: ["audio", "video"],
+    attributes: { src: mediaFile("text/vtt"), kind: oneOf("subtitles", "captions", "descriptions", "chapters"), srclang: { kind: "language" }, label: text3, default: bool }
+  },
+  audio: { phrasing: true, content: { only: ["source", "track"] }, interactive: "controls", notInside: ["audio", "video"], attributes: { ...media, src: mediaFile("audio/*") } },
+  video: {
+    phrasing: true,
+    content: { only: ["source", "track"] },
+    interactive: "controls",
+    notInside: ["audio", "video"],
+    attributes: { ...media, src: mediaFile("video/*"), poster: { kind: "image" }, playsinline: bool, width: int(1, 1e4), height: int(1, 1e4) }
+  },
+  // Tables. Rows stand in a thead, tbody or tfoot, never directly in the table (a browser would add a tbody around
+  // them, and the tree would no longer match the page).
+  table: { phrasing: false, content: { only: ["caption", "colgroup", "thead", "tbody", "tfoot"] } },
+  caption: flow({ parents: ["table"], notInside: ["table"] }),
+  colgroup: { phrasing: false, content: { only: ["col"] }, parents: ["table"], attributes: { span: int(1, 1e3) } },
+  col: { phrasing: false, content: "none", parents: ["colgroup"], attributes: { span: int(1, 1e3) } },
+  thead: { phrasing: false, content: { only: ["tr"] }, parents: ["table"] },
+  tbody: { phrasing: false, content: { only: ["tr"] }, parents: ["table"] },
+  tfoot: { phrasing: false, content: { only: ["tr"] }, parents: ["table"] },
+  tr: { phrasing: false, content: { only: ["th", "td"] }, parents: ["thead", "tbody", "tfoot"] },
+  th: flow({
+    parents: ["tr"],
+    notInside: [...HEADINGS, ...SECTIONING, "header", "footer"],
+    attributes: { colspan: int(1, 1e3), rowspan: int(0, 65534), headers: ids, scope: oneOf("row", "col", "rowgroup", "colgroup"), abbr: text3 }
+  }),
+  td: flow({ parents: ["tr"], attributes: { colspan: int(1, 1e3), rowspan: int(0, 65534), headers: ids } }),
+  // Disclosure. A summary is what opens its details: nothing interactive inside it.
+  details: flow({ interactive: "always", attributes: { open: bool, name } }),
+  summary: block({ parents: ["details"], noInteractiveInside: true }),
+  // Forms. A form has no `action` or `method`: where its data goes is the renderer's form handling (B4), never an
+  // address in the tree.
+  form: flow({ notInside: ["form"], attributes: { name, novalidate: bool } }),
+  fieldset: flow({ attributes: { name, disabled: bool } }),
+  legend: block({ parents: ["fieldset"] }),
+  label: phrasing({ interactive: "always", notInside: ["label"], attributes: { for: id } }),
+  button: phrasing({
+    interactive: "always",
+    noInteractiveInside: true,
+    attributes: {
+      "type": oneOf("button", "submit", "reset"),
+      name,
+      "value": str,
+      "disabled": bool,
+      // A toggle button's state (a segmented choice, a filter): bound to the island's state, or fixed.
+      "aria-pressed": { kind: "enum", values: ["true", "false", "mixed"], bindable: true }
+    }
+  }),
+  input: empty({
+    interactive: "always",
+    attributes: {
+      ...formControl,
+      // No `file` (uploads are a form handler's). A `password` stands only in a form of a client island that only the
+      // account action sends (validate.ts), for SHADE's accounts (decision 0010).
+      type: oneOf("text", "email", "tel", "url", "number", "search", "checkbox", "radio", "date", "time", "datetime-local", "month", "week", "range", "color", "hidden", "submit", "reset", "button", "password"),
+      value: str,
+      placeholder: text3,
+      readonly: bool,
+      checked: bool,
+      multiple: bool,
+      min: str,
+      max: str,
+      step: str,
+      minlength: int(0, 1e5),
+      maxlength: int(0, 1e5),
+      size: int(1, 1e3),
+      pattern: str,
+      list: id
+    }
+  }),
+  textarea: {
+    phrasing: true,
+    content: "text",
+    interactive: "always",
+    attributes: { ...formControl, placeholder: text3, readonly: bool, rows: int(1, 1e3), cols: int(1, 1e3), minlength: int(0, 1e5), maxlength: int(0, 1e5) }
+  },
+  select: { phrasing: true, content: { only: ["option", "optgroup", "hr"] }, interactive: "always", attributes: { ...formControl, multiple: bool, size: int(1, 1e3) } },
+  optgroup: { phrasing: false, content: { only: ["option"] }, parents: ["select"], attributes: { label: text3, disabled: bool } },
+  option: { phrasing: false, content: "text", parents: ["select", "optgroup"], attributes: { value: str, label: text3, selected: bool, disabled: bool } },
+  output: phrasing({ attributes: { for: ids, name } }),
+  meter: phrasing({ notInside: ["meter"], attributes: { value: num, min: num, max: num, low: num, high: num, optimum: num } }),
+  progress: phrasing({ notInside: ["progress"], attributes: { value: num, max: num } })
+};
+
+// ../../frontend/packages/tree/src/nodes.ts
+var SCHEMA_VERSION = 2;
+var MAX_CHILDREN = 1e3;
+var StateOption = z6.string().regex(/^[a-z][a-z0-9-]{0,31}$/, "A short lower-case name such as site or all-plugins");
+var MAX_STATE_OPTIONS = 16;
+var AttributeLiteral = z6.union([z6.string().max(2e3), z6.number().finite(), z6.boolean(), ImageLiteral, EntryLink, Translated]);
+var AttributeName = z6.string().min(1).max(64).regex(/^[a-z][a-z0-9-]*$/i, "An attribute name such as href or aria-label");
+var Classes = z6.array(ClassId).max(32);
+var NodeList = z6.lazy(() => z6.array(TreeNode).max(MAX_CHILDREN));
+var Json = z6.json();
+var MAX_LOCKED_PROPERTIES = 64;
+var NodeLocks = z6.strictObject({
+  structure: z6.boolean().optional(),
+  properties: z6.array(z6.string().min(1).max(130).regex(/^[a-z][A-Za-z]*(\.[A-Za-z][\w-]*)?$/, "A field such as tag, attributes.href or props.title")).max(MAX_LOCKED_PROPERTIES).refine((names) => new Set(names).size === names.length, "Each field is locked once").optional(),
+  styles: z6.boolean().optional()
+});
+var ElementNodeSchema = z6.strictObject({
+  id: NodeId,
+  type: z6.literal("element"),
+  tag: z6.string().min(1).max(16).regex(/^[a-z][a-z0-9]*$/, "A lowercase tag name such as section"),
+  attributes: z6.record(AttributeName, valueOf(AttributeLiteral)).optional(),
+  classes: Classes.optional(),
+  events: EventHandlers.optional(),
+  children: NodeList.optional(),
+  locks: NodeLocks.optional()
+});
+var TextNodeSchema = z6.strictObject({
+  id: NodeId,
+  type: z6.literal("text"),
+  value: valueOf(Translated),
+  locks: NodeLocks.optional()
+});
+var ComponentNodeSchema = z6.strictObject({
+  id: NodeId,
+  type: z6.literal("component"),
+  component: ComponentName,
+  variant: z6.string().min(1).max(64).optional(),
+  props: z6.record(Name, valueOf(Json)).optional(),
+  slots: z6.record(Name, NodeList).optional(),
+  classes: Classes.optional(),
+  parts: z6.record(Name, Classes).optional(),
+  locks: NodeLocks.optional()
+});
+var IfNodeSchema = z6.strictObject({
+  id: NodeId,
+  type: z6.literal("if"),
+  condition: valueOf(z6.boolean()),
+  then: NodeList,
+  else: NodeList.optional(),
+  locks: NodeLocks.optional()
+});
+var EachNodeSchema = z6.strictObject({
+  id: NodeId,
+  type: z6.literal("each"),
+  source: valueOf(SourceLiteral),
+  item: Name,
+  index: Name.optional(),
+  key: Expression,
+  children: NodeList,
+  empty: NodeList.optional(),
+  locks: NodeLocks.optional()
+});
+var SlotNodeSchema = z6.strictObject({
+  id: NodeId,
+  type: z6.literal("slot"),
+  name: Name,
+  fallback: NodeList.optional(),
+  locks: NodeLocks.optional()
+});
+var RouteRefSchema = z6.strictObject({ plugin: PluginName, method: z6.enum(ROUTE_METHODS), route: RoutePath });
+var StateDeclaration = z6.strictObject({
+  type: z6.enum(["text", "number", "boolean", "list", "answer", "account", "socket"]),
+  items: z6.enum(["text", "number", "boolean", "searchResult"]).optional(),
+  route: RouteRefSchema.optional(),
+  kept: z6.union([z6.literal(true), z6.literal("session")]).optional(),
+  options: z6.array(StateOption).min(2).max(MAX_STATE_OPTIONS).refine((options) => new Set(options).size === options.length, "Each option once").optional(),
+  range: z6.strictObject({ min: z6.number().finite(), max: z6.number().finite() }).refine((range) => range.min < range.max, "The first end is below the second").optional(),
+  initial: valueOf(Json)
+}).refine((state) => state.items === void 0 || state.type === "list", { message: "Only a list says what its items are", params: { key: "tree.errors.itemsOnlyOnList" }, path: ["items"] }).refine((state) => state.route !== void 0 === (state.type === "answer"), { message: "A route's answer names its route, and only it does", params: { key: "tree.errors.answerNamesRoute" }, path: ["route"] }).refine((state) => !state.kept || state.type === "text" || state.type === "number" || state.type === "boolean", { message: "Only text, a number or on/off is kept in the browser", params: { key: "tree.errors.keptTypes" }, path: ["kept"] }).refine((state) => state.options === void 0 || state.type === "text", { message: "Only text has a fixed set of options", params: { key: "tree.errors.optionsOnlyOnText" }, path: ["options"] }).refine((state) => state.range === void 0 || state.type === "number", { message: "Only a number has a range", params: { key: "tree.errors.rangeOnlyOnNumber" }, path: ["range"] }).refine((state) => !state.kept || state.options === void 0 && state.range === void 0, { message: "What styles read is never kept in the browser", params: { key: "tree.errors.styledNotKept" }, path: ["kept"] });
+var IslandNodeSchema = z6.strictObject({
+  id: NodeId,
+  type: z6.literal("island"),
+  render: z6.enum(["server", "client"]),
+  state: z6.record(Name, StateDeclaration).optional(),
+  children: NodeList,
+  locks: NodeLocks.optional()
+});
+var EmbedNodeSchema = z6.strictObject({
+  id: NodeId,
+  type: z6.literal("embed"),
+  html: z6.string().min(1).superRefine((html, context) => {
+    const problem = embedProblem(html);
+    if (problem) context.addIssue({ code: "custom", message: problem });
+  }),
+  locks: NodeLocks.optional()
+});
+var TreeNode = z6.lazy(() => z6.discriminatedUnion("type", [
+  ElementNodeSchema,
+  TextNodeSchema,
+  ComponentNodeSchema,
+  IfNodeSchema,
+  EachNodeSchema,
+  SlotNodeSchema,
+  IslandNodeSchema,
+  EmbedNodeSchema
+]));
+var NodeTree = z6.strictObject({
+  version: z6.literal(SCHEMA_VERSION),
+  nodes: NodeList
+});
+
+// ../../frontend/packages/tree/src/build.ts
+function formula(text5) {
+  const parsed = parseFormula(text5);
+  if (!parsed.ok) throw new Error(`The formula "${text5}": ${parsed.problem.message}`);
+  return parsed.expression;
+}
+var expression = (value) => typeof value === "string" ? formula(value) : value;
+var literal4 = (value) => ({ kind: "literal", value });
+var bound = (value) => ({ kind: "binding", expression: expression(value) });
+var el = (id2, tag, children = [], attributes, events) => ({ id: id2, type: "element", tag, ...attributes ? { attributes } : {}, ...events ? { events } : {}, children });
+var words = (id2, value) => ({ id: id2, type: "text", value: literal4(value) });
+var show = (id2, value) => ({ id: id2, type: "text", value: bound(value) });
+var when = (id2, condition, then, otherwise) => ({ id: id2, type: "if", condition: bound(condition), then, ...otherwise ? { else: otherwise } : {} });
+var each = (id2, source, item, key, children, empty2) => ({ id: id2, type: "each", source: bound(source), item, key: expression(key), children, ...empty2 ? { empty: empty2 } : {} });
+var on = (event, ...actions) => ({ on: event, actions });
+
+// ../../frontend/packages/styles/src/build.ts
+var v = (name2) => ({ kind: "var", name: name2 });
+var kw = (value) => ({ kind: "keyword", value });
+var num2 = (value) => ({ kind: "number", value });
+var px = (value) => ({ kind: "length", value, unit: "px" });
+var rem = (value) => ({ kind: "length", value, unit: "rem" });
+var style = (declarations, ...more) => ({ rules: [{ declarations }, ...more] });
+var sides = (prefix, block2, inline = block2) => ({ [`${prefix}-top`]: block2, [`${prefix}-bottom`]: block2, [`${prefix}-left`]: inline, [`${prefix}-right`]: inline });
+var radius = (value) => ({ "border-top-left-radius": value, "border-top-right-radius": value, "border-bottom-right-radius": value, "border-bottom-left-radius": value });
+var stack = (gap) => ({ "display": kw("grid"), "row-gap": v(gap), "column-gap": v(gap) });
+
+// ../website/shared/bindings.ts
+var scalar = (kind) => ({ kind });
+var optional2 = (type) => ({ kind: "optional", type });
+var SITE_EXPRESSION_TYPE = { kind: "object", fields: { name: scalar("text"), url: scalar("url") } };
+var VISITOR_EXPRESSION_TYPE = {
+  kind: "object",
+  fields: { signedIn: scalar("boolean"), name: optional2(scalar("text")), email: optional2(scalar("text")) }
+};
+
+// ../website/sdk/index.ts
+var t2 = (key) => ({ $t: key });
+var stateIs = (state, status) => binary("==", path("state", state), lit(status));
+var routeCall = (plugin) => (method, route2, extra = {}) => ({ action: "callRoute", plugin, route: route2, method, ...extra });
+var labelledField = (id2, label, control) => el(id2, "label", [el(`${id2}-words`, "span", [words(`${id2}-text`, label)]), control]);
+var outcomes = (id2, state, texts) => el(id2, "output", Object.entries(texts).map(([status, text5]) => when(
+  `${id2}-${status}`,
+  stateIs(state, status),
+  Array.isArray(text5) ? text5 : "$t" in text5 ? [words(`${id2}-${status}-text`, text5)] : [show(`${id2}-${status}-text`, text5)]
+)));
+var introHead = (prefix) => el(`${prefix}-head`, "div", [
+  when(`${prefix}-headline-if`, not(call("isEmpty", path("props", "headline"))), [el(`${prefix}-headline`, "h2", [show(`${prefix}-headline-text`, path("props", "headline"))])]),
+  when(`${prefix}-intro-if`, not(call("isEmpty", path("props", "intro"))), [el(`${prefix}-intro`, "p", [show(`${prefix}-intro-text`, path("props", "intro"))])])
+]);
+var themeBorder = (bottomOnly = false) => Object.fromEntries((bottomOnly ? ["bottom"] : ["top", "right", "bottom", "left"]).flatMap((side) => [
+  [`border-${side}-width`, px(1)],
+  [`border-${side}-style`, kw("solid")],
+  [`border-${side}-color`, v("color-border")]
+]));
+var themeHeading = (size) => ({ "font-family": v("font-heading"), "font-size": v(size), "line-height": num2(1.15), "text-wrap": kw("balance") });
+var themeControl = () => ({ ...sides("padding", v("space-2"), v("space-3")), ...themeBorder(), ...radius(v("radius")), "font-size": v("text-base") });
+var themeIntroStyles = (prefix) => ({
+  [`${prefix}-head`]: style({ ...stack("space-3"), "max-width": rem(48) }),
+  [`${prefix}-headline`]: style(themeHeading("text-3xl")),
+  [`${prefix}-intro`]: style({ "color": v("color-muted"), "font-size": v("text-lg") })
+});
+
+// server/forms.sql.ts
+import { index as index2, jsonb, pgTable as pgTable2, primaryKey, text as text4, timestamp, uuid as uuid4 } from "drizzle-orm/pg-core";
+import { contactReference } from "@shadestack/module-sdk/server";
+var formsSubmissions = pgTable2("forms_submissions", {
+  id: uuid4("id").primaryKey().defaultRandom(),
+  formId: uuid4("form_id").notNull(),
+  /** The published version it was sent to, whose contract its answers follow. */
+  versionId: uuid4("version_id").notNull(),
+  answers: jsonb("answers").$type().notNull(),
+  /** The page's language. */
+  language: text4("language"),
+  /** The person, through the field with purpose `email` (SHADE decision 0002 point 24): unconfirmed until they prove it. */
+  contactId: contactReference("contact_id"),
+  /** The page the form was on, if it is published on the site. */
+  pageId: uuid4("page_id"),
+  /** Keyed hash of the visitor's IP (never the IP itself). */
+  ipHash: text4("ip_hash"),
+  /** The consent the visitor gave (the checkbox's text and when), if asked. */
+  consent: jsonb("consent").$type(),
+  /** When it was marked read (opened in the admin, or by the AI's triage); null while it is new. */
+  readAt: timestamp("read_at", { withTimezone: true }),
+  /** When the notification email went to the email queue; null when the form notifies no one, or it could not go. */
+  notifiedAt: timestamp("notified_at", { withTimezone: true }),
+  /** When the sender's confirmation email went (batch FO1), counted for its limit per visitor and per address. */
+  confirmationSentAt: timestamp("confirmation_sent_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+}, (t3) => [
+  index2("forms_submissions_form_created_idx").on(t3.formId, t3.createdAt),
+  index2("forms_submissions_contact_idx").on(t3.contactId),
+  index2("forms_submissions_ip_created_idx").on(t3.ipHash, t3.createdAt)
+]);
+var formsContracts = pgTable2("forms_contracts", {
+  formId: uuid4("form_id").notNull(),
+  versionId: uuid4("version_id").notNull(),
+  /** The form's key in that version (its own `key` field, which subscribers filter on). */
+  key: text4("key").notNull(),
+  schema: jsonb("schema").$type().notNull(),
+  fields: jsonb("fields").$type().notNull(),
+  publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow()
+}, (t3) => [
+  primaryKey({ columns: [t3.formId, t3.versionId] }),
+  index2("forms_contracts_form_published_idx").on(t3.formId, t3.publishedAt)
+]);
+var formsChallenges = pgTable2("forms_challenges", {
+  salt: text4("salt").primaryKey(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull()
+}, (t3) => [index2("forms_challenges_expires_idx").on(t3.expiresAt)]);
+
+// server/contract.ts
+function valueSchema(field) {
+  const value = {
+    text: z7.string().max(500),
+    textarea: z7.string().max(1e4),
+    email: z7.email(),
+    phone: z7.string().max(30),
+    number: z7.number(),
+    date: z7.iso.date(),
+    select: z7.enum(field.choices.length ? field.choices.map((choice) => choice.key) : [""]),
+    radio: z7.enum(field.choices.length ? field.choices.map((choice) => choice.key) : [""]),
+    checkbox: z7.boolean()
+  }[field.kind];
+  return field.required ? value : value.nullable();
+}
+function answersSchema(form2) {
+  const one = form2.fields.map((field) => z7.object({
+    key: z7.literal(field.key),
+    kind: z7.literal(field.kind),
+    role: field.role ? z7.literal(field.role) : z7.null(),
+    value: valueSchema(field)
+  }));
+  const [first, ...rest] = one;
+  return z7.array(first ? rest.reduce((all, next) => all.or(next), first) : z7.never()).max(form2.fields.length);
+}
+function contractOf(form2, key) {
+  return {
+    key,
+    schema: z7.toJSONSchema(answersSchema(form2), { io: "output", unrepresentable: "throw" }),
+    fields: form2.fields.map((field) => ({ key: field.key, kind: field.kind, choices: field.choices.map((choice) => choice.key) }))
+  };
+}
+async function keepContract(db, formId, versionId, data) {
+  const form2 = toPublishedForm(formId, data);
+  await db.insert(formsContracts).values({ formId, versionId, ...contractOf(form2, data.key ?? "") }).onConflictDoNothing();
+}
+async function latestContract(db, formId) {
+  const [row2] = await db.select().from(formsContracts).where(eq(formsContracts.formId, formId)).orderBy(desc(formsContracts.publishedAt)).limit(1);
+  return row2 ?? null;
+}
+var checkFormSave = async (_tx, entry) => {
+  const fields = entry.data.fields ?? [];
+  const issues = [];
+  const keys = /* @__PURE__ */ new Set();
+  const roles = /* @__PURE__ */ new Set();
+  fields.forEach((field, at) => {
+    if (field.key) {
+      if (RESERVED_KEYS.has(field.key)) issues.push({ path: `fields.${at}.key`, message: "This key is taken by what every form sends: choose another" });
+      else if (!isBoundNameAllowed(field.key)) issues.push({ path: `fields.${at}.key`, message: "This key is a name the page or the form already uses: choose another (such as action-field)" });
+      if (keys.has(field.key)) issues.push({ path: `fields.${at}.key`, message: "Another field has this key" });
+      keys.add(field.key);
+    }
+    if (field.role) {
+      if (roles.has(field.role)) issues.push({ path: `fields.${at}.role`, message: "Another field has this purpose" });
+      roles.add(field.role);
+    }
+    if (field.kind === "select" || field.kind === "radio") {
+      if (!field.choices?.length) issues.push({ path: `fields.${at}.choices`, message: "Add the choices" });
+      const choices = /* @__PURE__ */ new Set();
+      field.choices?.forEach((choice, index3) => {
+        if (choice.key && choices.has(choice.key)) issues.push({ path: `fields.${at}.choices.${index3}.key`, message: "Another choice has this key" });
+        if (choice.key) choices.add(choice.key);
+      });
+    }
+  });
+  return issues;
+};
+var checkFormPublish = async (tx, entry) => {
+  const data = entry.data;
+  const issues = [];
+  if (data.confirm && !(data.fields ?? []).some((field) => field.role === "email")) {
+    issues.push({ path: "data.confirm", message: "A confirmation goes to the address the sender typed: give a field the purpose Email first." });
+  }
+  const before = await latestContract(tx, entry.id);
+  if (!before) return issues;
+  if (data.key !== before.key) issues.push({ path: "data.key", message: "Other plugins know the form by the key it had when it was published: change it back." });
+  const kinds = new Map(before.fields.map((field) => [field.key, field.kind]));
+  (data.fields ?? []).forEach((field, at) => {
+    const was = field.key ? kinds.get(field.key) : void 0;
+    if (was && was !== field.kind) issues.push({ path: `data.fields.${at}.key`, message: "This key was a field of another type when the form was published. Give the field a new key." });
+  });
+  return issues;
+};
+
+// server/notify.ts
+import { composeModuleEmail, languageGroups, messages, readSiteSettings, sendEmail } from "@shadestack/module-sdk/server";
+import * as z8 from "zod";
+var SUBMISSION = {
+  placeholders: [{ name: "form", required: true }, { name: "siteName" }, { name: "answers", required: true }]
+};
+var address = z8.email().max(254);
+function notifyAddresses(notify) {
+  return (notify ?? "").split(/[\s,;]+/).filter((entry) => address.safeParse(entry).success);
+}
+function answerText(answer, t3) {
+  if (answer.value === null || answer.value === "") return "\u2014";
+  if (typeof answer.value === "boolean") return t3(answer.value ? "answers.yes" : "answers.no");
+  return answer.choice ?? String(answer.value);
+}
+async function sendNotification(ctx, form2, answers, to) {
+  const site = await readSiteSettings(ctx.db);
+  const replyTo = answers.find((answer) => answer.role === "email" && typeof answer.value === "string")?.value ?? answers.find((answer) => answer.kind === "email" && typeof answer.value === "string")?.value;
+  for (const { language, to: recipients } of await languageGroups(ctx.db, to)) {
+    const m = await messages(ctx, language);
+    const text5 = answers.map((answer) => `${answer.label}:
+${answerText(answer, (key) => m.t(key))}`).join("\n\n");
+    const email4 = await composeModuleEmail(ctx, "submission", language, { form: form2.title, siteName: site.siteName, answers: text5 });
+    await sendEmail(ctx, { ...email4, to: recipients, ...typeof replyTo === "string" ? { replyTo } : {} });
+  }
+}
+
+// server/confirmation.ts
+import { and, count, eq as eq2, gt, isNotNull } from "drizzle-orm";
+import { composeModuleEmail as composeModuleEmail2, contactConfirmed, issueLink, messages as messages2, readSiteSettings as readSiteSettings2, sendEmail as sendEmail2 } from "@shadestack/module-sdk/server";
+var CONFIRMATIONS_PER_HOUR = 3;
+var PREVIEW_LENGTH = 200;
+var CONFIRM_LINK_MS = 14 * 24 * 60 * 6e4;
+var CONFIRM_PURPOSE = "confirm-address";
+var CONFIRMATION = {
+  placeholders: [{ name: "form", required: true }, { name: "siteName" }, { name: "copy", required: true }, { name: "confirm" }]
+};
+function unlinked(text5) {
+  return text5.replace(/:\/\//g, "[:]//").replace(/[\w-]+(?:\.[\w-]+)+/g, (word) => /\.[a-z]{2,}/i.test(word) ? word.replace(/\./g, "[.]") : word);
+}
+function previewOf(answer, t3) {
+  const text5 = answerText(answer, (key) => t3(key));
+  const cut = (answer.kind === "text" || answer.kind === "textarea") && text5.length > PREVIEW_LENGTH ? `${text5.slice(0, PREVIEW_LENGTH).trimEnd()}\u2026` : text5;
+  return unlinked(cut);
+}
+async function withinLimit(ctx, row2, now) {
+  const since = new Date(now.getTime() - 60 * 6e4);
+  const counted = async (column, value) => {
+    if (!value) return 0;
+    const [found] = await ctx.db.select({ value: count() }).from(formsSubmissions).where(and(eq2(column, value), isNotNull(formsSubmissions.confirmationSentAt), gt(formsSubmissions.confirmationSentAt, since)));
+    return found?.value ?? 0;
+  };
+  return await counted(formsSubmissions.ipHash, row2.ipHash) < CONFIRMATIONS_PER_HOUR && await counted(formsSubmissions.contactId, row2.contactId) < CONFIRMATIONS_PER_HOUR;
+}
+async function sendConfirmation(ctx, form2, submission, now = /* @__PURE__ */ new Date()) {
+  const to = submission.answers.find((answer) => answer.role === "email" && typeof answer.value === "string")?.value;
+  if (typeof to !== "string" || !await withinLimit(ctx, submission, now)) return false;
+  const [marked] = await ctx.db.update(formsSubmissions).set({ confirmationSentAt: now }).where(eq2(formsSubmissions.id, submission.id)).returning({ confirmed: contactConfirmed(formsSubmissions.contactId) });
+  if (!marked) return false;
+  const site = await readSiteSettings2(ctx.db);
+  const language = submission.language ?? site.languages.default;
+  const m = await messages2(ctx, language);
+  const copy = submission.answers.map((answer) => `${answer.label}:
+${previewOf(answer, m.t)}`).join("\n\n");
+  let confirm = "";
+  if (submission.contactId && !marked.confirmed) {
+    const { url } = await issueLink(ctx, { purpose: CONFIRM_PURPOSE, subject: submission.id, expiresInMs: CONFIRM_LINK_MS, contactId: submission.contactId }, now);
+    if (url) confirm = m.t("confirmation.link", { url });
+  }
+  const email4 = await composeModuleEmail2(ctx, "confirmation", language, { form: form2.title, siteName: site.siteName, copy, confirm });
+  await sendEmail2(ctx, { ...email4, to: [to] });
+  return true;
+}
+async function confirmView(ctx, done) {
+  const language = (await readSiteSettings2(ctx.db)).languages.default;
+  const m = await messages2(ctx, language);
+  return done ? { status: "closed", language, title: m.t("links.confirm.doneTitle"), text: [m.t("links.confirm.done")] } : { status: "open", language, title: m.t("links.confirm.title"), text: [m.t("links.confirm.ask")], action: { button: m.t("links.confirm.button") } };
+}
+var LINK_PURPOSES = {
+  [CONFIRM_PURPOSE]: {
+    view: (ctx, link) => confirmView(ctx, link.left === 0),
+    redeem: async (ctx, link) => {
+      await link.use(ctx);
+      return confirmView(ctx, true);
+    }
+  }
+};
+
+// server/routes.ts
+import * as z11 from "zod";
+import { parseInput as parseInput3, SPAM_CHECK_RATE_LIMIT } from "@shadestack/module-sdk/server";
+
+// server/altcha.ts
+import { lt } from "drizzle-orm";
+import { visitorKey } from "@shadestack/module-sdk/server";
+
+// ../../node_modules/.pnpm/altcha-lib@2.10.0_cors@2.8._2060b36cf21162b011357c1f87d0a8f4/node_modules/altcha-lib/dist/esm/v1/helpers.js
+var encoder = new TextEncoder();
+function ab2hex(ab) {
+  return [...new Uint8Array(ab)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+async function hash(algorithm, data) {
+  return crypto.subtle.digest(algorithm.toUpperCase(), typeof data === "string" ? encoder.encode(data) : new Uint8Array(data));
+}
+async function hashHex(algorithm, data) {
+  return ab2hex(await hash(algorithm, data));
+}
+async function hmac(algorithm, data, secret) {
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), {
+    name: "HMAC",
+    hash: algorithm
+  }, false, ["sign", "verify"]);
+  return crypto.subtle.sign("HMAC", key, typeof data === "string" ? encoder.encode(data) : new Uint8Array(data));
+}
+async function hmacHex(algorithm, data, secret) {
+  return ab2hex(await hmac(algorithm, data, secret));
+}
+function randomBytes(length) {
+  const ab = new Uint8Array(length);
+  crypto.getRandomValues(ab);
+  return ab;
+}
+function randomInt(max) {
+  const ab = new Uint32Array(1);
+  crypto.getRandomValues(ab);
+  const randomNumber = ab[0] / (4294967295 + 1);
+  return Math.floor(randomNumber * max + 1);
+}
+
+// ../../node_modules/.pnpm/altcha-lib@2.10.0_cors@2.8._2060b36cf21162b011357c1f87d0a8f4/node_modules/altcha-lib/dist/esm/v1/index.js
+var DEFAULT_MAX_NUMBER = 1e6;
+var DEFAULT_SALT_LEN = 12;
+var DEFAULT_ALG = "SHA-256";
+async function createChallenge(options) {
+  const algorithm = options.algorithm || DEFAULT_ALG;
+  const maxnumber = options.maxnumber || options.maxNumber || DEFAULT_MAX_NUMBER;
+  const saltLength = options.saltLength || DEFAULT_SALT_LEN;
+  const params = new URLSearchParams(options.params);
+  if (options.expires) {
+    params.set("expires", String(Math.floor(options.expires.getTime() / 1e3)));
+  }
+  let salt = options.salt || ab2hex(randomBytes(saltLength));
+  if (Object.keys(Object.fromEntries(params)).length) {
+    salt = salt + "?" + params.toString();
+  }
+  if (!salt.endsWith("&")) {
+    salt = salt + "&";
+  }
+  if (options.number !== void 0 && !Number.isInteger(options.number)) {
+    throw new Error(`number must be an integer. Got: ${String(options.number)}`);
+  }
+  const number7 = options.number === void 0 ? randomInt(maxnumber) : options.number;
+  const challenge = await hashHex(algorithm, salt + number7);
+  return {
+    algorithm,
+    challenge,
+    maxnumber,
+    salt,
+    signature: await hmacHex(algorithm, challenge, options.hmacKey)
+  };
+}
+function extractParams(payload) {
+  if (typeof payload === "string") {
+    payload = JSON.parse(atob(payload));
+  }
+  return Object.fromEntries(new URLSearchParams(payload?.salt?.split("?")?.[1] || ""));
+}
+async function verifySolution(payload, hmacKey2, checkExpires = true) {
+  if (typeof payload === "string") {
+    try {
+      payload = JSON.parse(atob(payload));
+    } catch {
+      return false;
+    }
+  }
+  if (!Number.isInteger(payload?.number)) {
+    return false;
+  }
+  const params = extractParams(payload);
+  const expires = params.expires || params.expire;
+  if (checkExpires && expires) {
+    const date = new Date(parseInt(expires, 10) * 1e3);
+    if (Number.isNaN(date.getTime()) || date.getTime() < Date.now()) {
+      return false;
+    }
+  }
+  const check2 = await createChallenge({
+    algorithm: payload.algorithm,
+    hmacKey: hmacKey2,
+    number: payload.number,
+    salt: payload.salt
+  });
+  return check2.challenge === payload.challenge && check2.signature === payload.signature;
+}
+
+// server/altcha.ts
+var CHALLENGE_LIFETIME_MS = 30 * 6e4;
+var CHALLENGE_MAX_NUMBER = 2e4;
+function hmacKey(ctx) {
+  const key = visitorKey(ctx, "forms.challenge", "altcha-hmac-key");
+  if (!key) throw new Error("Forms need the vault (APP_SECRET) to sign their challenges");
+  return key;
+}
+function newChallenge(ctx, now = /* @__PURE__ */ new Date()) {
+  return createChallenge({ hmacKey: hmacKey(ctx), maxNumber: CHALLENGE_MAX_NUMBER, expires: new Date(now.getTime() + CHALLENGE_LIFETIME_MS) });
+}
+async function challengeAnswered(ctx, payload, now = /* @__PURE__ */ new Date()) {
+  if (!payload) return false;
+  const good = await verifySolution(payload, hmacKey(ctx), true).catch(() => false);
+  if (!good) return false;
+  const { salt, expires } = parsedPayload(payload);
+  if (!salt) return false;
+  await ctx.db.delete(formsChallenges).where(lt(formsChallenges.expiresAt, now));
+  const kept = await ctx.db.insert(formsChallenges).values({ salt, expiresAt: expires ?? new Date(now.getTime() + CHALLENGE_LIFETIME_MS) }).onConflictDoNothing().returning({ salt: formsChallenges.salt });
+  return kept.length > 0;
+}
+function parsedPayload(payload) {
+  try {
+    const parsed = JSON.parse(atob(payload));
+    if (typeof parsed.salt !== "string") return { salt: null, expires: null };
+    const seconds = Number(extractParams(payload).expires);
+    return { salt: parsed.salt, expires: Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1e3) : null };
+  } catch {
+    return { salt: null, expires: null };
+  }
+}
+
+// server/inbox.ts
+import { and as and2, asc, count as count2, desc as desc2, eq as eq4, gt as gt2, isNull, or, sql as sql2 } from "drizzle-orm";
+import {
+  actAsModule as actAsModule2,
+  assertCan,
+  csvCell,
+  inTransaction as inTransaction2,
+  languagesOf,
+  listEntries,
+  notFound as notFound2,
+  parseInput as parseInput2,
+  publicAddresses,
+  readSiteSettings as readSiteSettings5,
+  recordAudit as recordAudit2
+} from "@shadestack/module-sdk/server";
+import * as z10 from "zod";
+
+// server/submit.ts
+import { eq as eq3 } from "drizzle-orm";
+import {
+  actAsModule,
+  emit,
+  findOrAddContact,
+  getEntry,
+  getEntryVersion,
+  hasPublicAddress,
+  inTransaction,
+  isSpam,
+  messages as messages4,
+  notFound,
+  parseInput,
+  readSiteSettings as readSiteSettings4,
+  recordAudit,
+  validation,
+  visitorKey as visitorKey2
+} from "@shadestack/module-sdk/server";
+import * as z9 from "zod";
+
+// server/channel.ts
+import { messages as messages3, readSiteSettings as readSiteSettings3, sendChannelMessage } from "@shadestack/module-sdk/server";
+var SUBMISSION_KIND = "submission";
+async function tellChannels(ctx, form2, sentAt) {
+  const site = await readSiteSettings3(ctx.db);
+  const m = await messages3(ctx, site.languages.default);
+  const when2 = new Intl.DateTimeFormat(m.language, { dateStyle: "medium", timeStyle: "short", timeZone: site.timeZone }).format(sentAt);
+  await sendChannelMessage(ctx, SUBMISSION_KIND, {
+    layout: "detailed",
+    title: m.t("channels.submission.title", { form: form2.title }),
+    status: "info",
+    fields: [{ label: m.t("channels.submission.form"), value: form2.title }, { label: m.t("channels.submission.sent"), value: when2 }],
+    ...ctx.dashUrl ? { link: { label: m.t("channels.submission.open"), url: `${ctx.dashUrl.replace(/\/+$/, "")}/modules/forms/submissions?form=${form2.id}` } } : {}
+  });
+}
+
+// server/submit.ts
+var FORMS = "forms-forms";
+async function publishedForm(ctx, id2) {
+  const reader = actAsModule(ctx);
+  const entry = await getEntry(reader, FORMS, id2).catch(() => null);
+  const versionId = entry?.meta.publishedVersionId;
+  if (!entry || !versionId) throw notFound({ key: "forms.errors.notFound" }, "Form not found");
+  const site = await readSiteSettings4(ctx.db);
+  const versions = await Promise.all([site.languages.default, ...site.languages.others.map((other) => other.code)].map((locale) => getEntryVersion(reader, FORMS, entry.id, versionId, { locale })));
+  const data = versions[0].data;
+  const consents = versions.map((version) => version.data.consent?.trim()).filter((text5) => !!text5);
+  return { form: toPublishedForm(entry.id, data), data, versionId, consents, notify: notifyAddresses(data.notify) };
+}
+var INVALID = {
+  text: "errors.tooLong",
+  textarea: "errors.tooLong",
+  email: "errors.invalidEmail",
+  phone: "errors.invalidPhone",
+  number: "errors.invalidNumber",
+  date: "errors.invalidDate",
+  checkbox: "errors.invalidChoice",
+  select: "errors.invalidChoice",
+  radio: "errors.invalidChoice"
+};
+function answerOf(field, raw, issues, m) {
+  const path2 = `values.${field.key}`;
+  const refuse = (key) => issues.push({ path: path2, message: m.t(key), key: `forms.${key}` });
+  if (field.kind === "checkbox") {
+    if (field.required && raw !== true) refuse("errors.required");
+    return raw === true;
+  }
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (!value) {
+    if (field.required) refuse("errors.required");
+    return null;
+  }
+  if (field.kind === "select" || field.kind === "radio") {
+    if (!field.choices.some((choice) => choice.key === value)) refuse(INVALID[field.kind]);
+    return value;
+  }
+  if (field.kind === "number") {
+    const number7 = Number(value.replace(",", "."));
+    if (value.length > 30 || !Number.isFinite(number7)) refuse(INVALID.number);
+    return number7;
+  }
+  const ok = {
+    text: value.length <= 500,
+    textarea: value.length <= 1e4,
+    email: z9.email().max(254).safeParse(value).success,
+    phone: /^[+\d][\d\s()./-]{4,29}$/.test(value),
+    date: z9.iso.date().safeParse(value).success
+  }[field.kind];
+  if (!ok) refuse(INVALID[field.kind]);
+  return value;
+}
+async function submitForm(ctx, input, meta) {
+  const parsed = parseInput(SubmitInput, input);
+  const { form: form2, data, versionId, consents, notify } = await publishedForm(ctx, parsed.form);
+  if (isSpam(parsed) || !await challengeAnswered(ctx, parsed.altcha)) return { ok: true };
+  const m = await messages4(ctx, parsed.language ?? null);
+  const issues = [];
+  const consent = form2.consent ? consents.find((text5) => text5 === parsed.consent?.trim()) ?? null : null;
+  if (form2.consent && !consent) issues.push({ path: "consent", message: m.t("errors.required"), key: "forms.errors.required" });
+  const answers = form2.fields.map((field) => {
+    const value = answerOf(field, parsed[field.key], issues, m);
+    const choice = typeof value === "string" ? field.choices.find((option) => option.key === value)?.label ?? null : null;
+    return { key: field.key, kind: field.kind, role: field.role, label: field.label, value, choice };
+  });
+  if (issues.length) throw validation({ key: "forms.errors.invalid" }, m.t("errors.invalid"), issues);
+  const pageId = parsed.pageId && await hasPublicAddress(ctx.db, parsed.pageId) ? parsed.pageId.toLowerCase() : null;
+  const email4 = answers.find((answer) => answer.role === "email" && typeof answer.value === "string")?.value;
+  const language = parsed.language ?? null;
+  const row2 = await inTransaction(ctx, async (inTx) => {
+    const tx = inTx.db;
+    await keepContract(tx, form2.id, versionId, data);
+    const [inserted] = await tx.insert(formsSubmissions).values({
+      formId: form2.id,
+      versionId,
+      answers,
+      language,
+      contactId: email4 ? await findOrAddContact(inTx, { email: email4, language }) : null,
+      pageId,
+      ipHash: visitorKey2(ctx, "forms.submissions", meta.ip),
+      // What the visitor ticked, and when; only a form that asks for consent keeps it.
+      consent: consent ? { text: consent, at: (/* @__PURE__ */ new Date()).toISOString() } : null
+    }).returning();
+    await recordAudit(tx, ctx, { action: "forms.submit", targetType: "form", targetId: form2.id, summary: `Received a submission of "${form2.title}"` });
+    await emit(inTx, "submission.received", { type: "submission", id: inserted.id }, {
+      id: inserted.id,
+      form: { id: form2.id, key: data.key ?? "", version: versionId },
+      language,
+      answers: answers.map(({ key, kind, role, value }) => ({ key, kind, role, value })),
+      consent: inserted.consent ?? null
+    });
+    await tellChannels(inTx, form2, inserted.createdAt);
+    return inserted;
+  });
+  if (notify.length) {
+    void sendNotification(ctx, form2, row2.answers, notify).then(async () => {
+      await ctx.db.update(formsSubmissions).set({ notifiedAt: /* @__PURE__ */ new Date() }).where(eq3(formsSubmissions.id, row2.id));
+    }).catch((error) => {
+      ctx.log.error(`the submission ${row2.id} could not be emailed: ${error instanceof Error ? error.name : "unknown"}`);
+    });
+  }
+  if (data.confirm) {
+    void sendConfirmation(ctx, form2, row2).catch((error) => {
+      ctx.log.error(`the confirmation of the submission ${row2.id} could not be sent: ${error instanceof Error ? error.name : "unknown"}`);
+    });
+  }
+  return { ok: true };
+}
+
+// server/inbox.ts
+var READ = "forms.submissions.read";
+var DELETE = "forms.submissions.delete";
+var uuid6 = z10.uuid();
+function idOf(value, what) {
+  const parsed = uuid6.safeParse(value);
+  if (!parsed.success) throw notFound2({ key: what === "form" ? "forms.errors.notFound" : "forms.errors.submissionNotFound" }, what === "form" ? "Form not found" : "Submission not found");
+  return parsed.data.toLowerCase();
+}
+var toSubmission = (row2, pageTitles = /* @__PURE__ */ new Map()) => ({
+  id: row2.id,
+  formId: row2.formId,
+  answers: row2.answers,
+  pageId: row2.pageId,
+  pageTitle: row2.pageId ? pageTitles.get(row2.pageId) ?? null : null,
+  consent: row2.consent ?? null,
+  read: row2.readAt !== null,
+  readAt: row2.readAt?.toISOString() ?? null,
+  notifiedAt: row2.notifiedAt?.toISOString() ?? null,
+  createdAt: row2.createdAt.toISOString()
+});
+async function allForms(ctx) {
+  const found = [];
+  for (let page = 1; ; page++) {
+    const result2 = await listEntries(ctx, FORMS, { page, perPage: 100, status: "any" });
+    found.push(...result2.items);
+    if (page * 100 >= result2.total) return found;
+  }
+}
+async function listSubmissions(ctx, formId, query) {
+  assertCan(ctx.actor, READ);
+  const parsed = parseInput2(SubmissionQuery, query);
+  const form2 = idOf(formId, "form");
+  const where = parsed.unreadOnly ? and2(eq4(formsSubmissions.formId, form2), isNull(formsSubmissions.readAt)) : eq4(formsSubmissions.formId, form2);
+  const [rows, [total]] = await Promise.all([
+    ctx.db.select().from(formsSubmissions).where(where).orderBy(desc2(formsSubmissions.createdAt), desc2(formsSubmissions.id)).limit(parsed.perPage).offset((parsed.page - 1) * parsed.perPage),
+    ctx.db.select({ value: count2() }).from(formsSubmissions).where(where)
+  ]);
+  const pageIds = new Set(rows.map((row2) => row2.pageId).filter((id2) => !!id2));
+  const titles = /* @__PURE__ */ new Map();
+  if (pageIds.size) {
+    const languages = languagesOf(await readSiteSettings5(ctx.db));
+    for (const address2 of await publicAddresses(actAsModule2(ctx), languages)) {
+      if (pageIds.has(address2.id) && address2.locale === languages.default) titles.set(address2.id, address2.title);
+    }
+  }
+  return { items: rows.map((row2) => toSubmission(row2, titles)), total: total?.value ?? 0, page: parsed.page, perPage: parsed.perPage };
+}
+async function listSubmissionForms(ctx) {
+  assertCan(ctx.actor, READ);
+  const [forms2, counts] = await Promise.all([
+    allForms(ctx),
+    ctx.db.select({
+      formId: formsSubmissions.formId,
+      total: count2(),
+      unread: sql2`count(*) filter (where ${formsSubmissions.readAt} is null)`.mapWith(Number)
+    }).from(formsSubmissions).groupBy(formsSubmissions.formId)
+  ]);
+  const byForm = new Map(counts.map((row2) => [row2.formId, row2]));
+  const existing = forms2.map((form2) => ({ id: form2.id, title: String(form2.data.title ?? ""), deleted: false, total: byForm.get(form2.id)?.total ?? 0, unread: byForm.get(form2.id)?.unread ?? 0 })).sort((a, b) => a.title.localeCompare(b.title));
+  const known = new Set(forms2.map((form2) => form2.id));
+  const deleted = counts.filter((row2) => !known.has(row2.formId)).map((row2) => ({ id: row2.formId, title: null, deleted: true, total: row2.total, unread: row2.unread }));
+  return [...existing, ...deleted];
+}
+async function markSubmission(ctx, formId, id2, input) {
+  assertCan(ctx.actor, READ);
+  const { read } = parseInput2(MarkInput, input);
+  const [row2] = await ctx.db.update(formsSubmissions).set({ readAt: read ? /* @__PURE__ */ new Date() : null }).where(and2(eq4(formsSubmissions.id, idOf(id2, "submission")), eq4(formsSubmissions.formId, idOf(formId, "form")))).returning();
+  if (!row2) throw notFound2({ key: "forms.errors.submissionNotFound" }, "Submission not found");
+  return toSubmission(row2);
+}
+async function countUnread(ctx) {
+  assertCan(ctx.actor, READ);
+  const [row2] = await ctx.db.select({ value: count2() }).from(formsSubmissions).where(isNull(formsSubmissions.readAt));
+  return { count: row2?.value ?? 0 };
+}
+function senderOf(answers) {
+  const text5 = (role) => answers.find((answer) => answer.role === role && typeof answer.value === "string" && answer.value.trim())?.value;
+  const name2 = text5("name") ?? [text5("given-name"), text5("family-name")].filter(Boolean).join(" ");
+  return name2 || text5("email") || null;
+}
+function firstLine(answers) {
+  const value = answers.find((answer) => typeof answer.value === "string" && answer.value.trim())?.value;
+  const line2 = value?.trim().split("\n")[0];
+  return line2 && line2.length > 80 ? `${line2.slice(0, 80).trimEnd()}\u2026` : line2;
+}
+async function unreadInbox(ctx) {
+  assertCan(ctx.actor, READ);
+  const [rows, forms2] = await Promise.all([
+    ctx.db.select().from(formsSubmissions).where(isNull(formsSubmissions.readAt)).orderBy(desc2(formsSubmissions.createdAt), desc2(formsSubmissions.id)).limit(20),
+    allForms(ctx)
+  ]);
+  const titles = new Map(forms2.map((form2) => [form2.id, String(form2.data.title ?? "")]));
+  return {
+    items: rows.map((row2) => {
+      const form2 = titles.get(row2.formId) || "";
+      const sender = senderOf(row2.answers);
+      const detail = sender ? form2 : firstLine(row2.answers);
+      return {
+        id: row2.id,
+        title: sender ?? (form2 || row2.formId),
+        ...detail ? { detail } : {},
+        at: row2.createdAt.toISOString(),
+        to: `/modules/forms/submissions?form=${row2.formId}`
+      };
+    })
+  };
+}
+async function deleteSubmission(ctx, formId, id2) {
+  assertCan(ctx.actor, DELETE);
+  await ctx.db.transaction(async (tx) => {
+    const [deleted] = await tx.delete(formsSubmissions).where(and2(eq4(formsSubmissions.id, idOf(id2, "submission")), eq4(formsSubmissions.formId, idOf(formId, "form")))).returning({ id: formsSubmissions.id });
+    if (!deleted) throw notFound2({ key: "forms.errors.submissionNotFound" }, "Submission not found");
+    await recordAudit2(tx, ctx, { action: "forms.submissions.delete", targetType: "form-submission", targetId: deleted.id, summary: "Deleted a form submission" });
+  });
+}
+async function deleteSubmissions(ctx, formId) {
+  assertCan(ctx.actor, DELETE);
+  const form2 = idOf(formId, "form");
+  return ctx.db.transaction(async (tx) => {
+    const rows = await tx.delete(formsSubmissions).where(eq4(formsSubmissions.formId, form2)).returning({ id: formsSubmissions.id });
+    await recordAudit2(tx, ctx, { action: "forms.submissions.delete", targetType: "form", targetId: form2, summary: `Deleted all ${rows.length} submission(s) of a form`, meta: { count: rows.length } });
+    return { deleted: rows.length };
+  });
+}
+var PAGE = 500;
+async function* submissionRows(db, formId) {
+  let after = null;
+  for (; ; ) {
+    const cursor = after;
+    const rows = await db.select().from(formsSubmissions).where(and2(eq4(formsSubmissions.formId, formId), cursor ? or(gt2(formsSubmissions.createdAt, cursor.createdAt), and2(eq4(formsSubmissions.createdAt, cursor.createdAt), gt2(formsSubmissions.id, cursor.id))) : void 0)).orderBy(asc(formsSubmissions.createdAt), asc(formsSubmissions.id)).limit(PAGE);
+    yield* rows;
+    if (rows.length < PAGE) return;
+    const last = rows.at(-1);
+    after = { createdAt: last.createdAt, id: last.id };
+  }
+}
+var BOM = String.fromCharCode(65279);
+async function exportSubmissions(ctx, formId) {
+  assertCan(ctx.actor, READ);
+  const form2 = idOf(formId, "form");
+  const columns2 = /* @__PURE__ */ new Map();
+  let rows = 0;
+  for await (const row2 of submissionRows(ctx.db, form2)) {
+    rows++;
+    for (const answer of row2.answers) columns2.set(answer.key, answer.label);
+  }
+  let csv = `${BOM}${["Sent", ...columns2.values()].map(csvCell).join(",")}\r
+`;
+  for await (const row2 of submissionRows(ctx.db, form2)) {
+    const byKey = new Map(row2.answers.map((answer) => [answer.key, answer]));
+    csv += `${[row2.createdAt.toISOString(), ...[...columns2.keys()].map((key) => {
+      const answer = byKey.get(key);
+      return !answer || answer.value === null ? "" : typeof answer.value === "boolean" ? answer.value ? "yes" : "no" : String(answer.value);
+    })].map(csvCell).join(",")}\r
+`;
+  }
+  await inTransaction2(ctx, (inTx) => recordAudit2(inTx.db, ctx, { action: "forms.submissions.export", targetType: "form", targetId: form2, summary: `Exported ${rows} submission(s) of a form as CSV`, meta: { count: rows } }));
+  return csv;
+}
+
+// server/sources.ts
+import { actAsModule as actAsModule3, listPublicEntries, notFound as notFound3 } from "@shadestack/module-sdk/server";
+var FORMS_SOURCE = "forms.forms";
+var formsSource = {
+  name: FORMS_SOURCE,
+  label: "Forms",
+  description: "Published forms, with their fields, to show and send on a page.",
+  parameters: [
+    { kind: "relation", name: "form", label: "Form", to: FORMS }
+  ],
+  item: [
+    { kind: "text", name: "title", label: "Name" },
+    {
+      kind: "repeater",
+      name: "fields",
+      label: "Fields",
+      fields: [
+        { kind: "text", name: "key", label: "Key" },
+        { kind: "text", name: "label", label: "Label" },
+        { kind: "text", name: "kind", label: "Type" },
+        { kind: "text", name: "autocomplete", label: "Purpose" },
+        { kind: "toggle", name: "required", label: "Required" },
+        { kind: "text", name: "help", label: "Help text" },
+        { kind: "repeater", name: "choices", label: "Choices", fields: [{ kind: "text", name: "key", label: "Key" }, { kind: "text", name: "label", label: "Label" }] }
+      ]
+    },
+    { kind: "text", name: "submitLabel", label: "Button label" },
+    { kind: "text", name: "successMessage", label: "Message after sending" },
+    { kind: "text", name: "consent", label: "Consent checkbox" }
+  ],
+  resolve: async (ctx, parameters, { locale }) => {
+    const reader = actAsModule3(ctx);
+    const only = typeof parameters.form === "string" && parameters.form ? parameters.form : null;
+    const result2 = await listPublicEntries(reader, FORMS, { sort: "title", perPage: 100, ...locale ? { locale } : {} });
+    return result2.items.filter((entry) => !only || entry.id === only.toLowerCase()).map((entry) => {
+      const form2 = toPublishedForm(entry.id, entry.data);
+      return {
+        id: entry.id,
+        data: {
+          title: form2.title,
+          // `autocomplete`: the field's purpose, or `off` for none (HTML's own word).
+          fields: form2.fields.map((field) => ({ key: field.key, label: field.label, kind: field.kind, autocomplete: field.role ?? "off", required: field.required, help: field.help, choices: field.choices })),
+          submitLabel: form2.submitLabel,
+          successMessage: form2.successMessage,
+          consent: form2.consent ?? ""
+        },
+        media: entry.media,
+        links: entry.links
+      };
+    });
+  }
+};
+async function publishedFormByKey(ctx, key, language) {
+  const result2 = await listPublicEntries(actAsModule3(ctx), FORMS, { perPage: 100, ...language ? { locale: language } : {} });
+  const entry = result2.items.find((item) => item.data.key === key);
+  if (!entry) throw notFound3({ key: "forms.errors.notFound" }, "Form not found");
+  const data = entry.data;
+  const form2 = toPublishedForm(entry.id, data);
+  return { id: form2.id, key: data.key ?? key, title: form2.title, fields: form2.fields, submitLabel: form2.submitLabel, successMessage: form2.successMessage, consent: form2.consent };
+}
+
+// server/routes.ts
+var routes = [
+  {
+    method: "POST",
+    path: "/submit",
+    auth: "public",
+    rateLimit: SPAM_CHECK_RATE_LIMIT,
+    doc: { summary: "Sends a form: its answers by field key", body: SubmitInput },
+    answer: z11.object({ ok: z11.literal(true) }),
+    handler: (ctx, request) => submitForm(ctx, parseInput3(SubmitInput, request.body), { ip: request.ip })
+  },
+  {
+    // A proof-of-work challenge (batch FO7, ALTCHA) the page answers before it sends a form: never cached, one each time.
+    method: "GET",
+    path: "/challenge",
+    auth: "public",
+    rateLimit: { limit: 60, windowMs: 6e4, key: "ip" },
+    doc: { summary: "A proof-of-work challenge (ALTCHA) to answer before sending a form" },
+    answer: ChallengeAnswer,
+    handler: (ctx) => newChallenge(ctx)
+  },
+  {
+    // A published form by key, for a frontend that draws it itself (the lead site starter): public content, cached a
+    // minute; `language` picks the translation.
+    method: "GET",
+    path: "/published/:key",
+    auth: "public",
+    rateLimit: { limit: 300, windowMs: 6e4, key: "ip" },
+    cache: { maxAgeSeconds: 60 },
+    doc: { summary: "A published form by its key, with its fields, as a frontend draws it", query: z11.object({ language: z11.string().optional() }) },
+    answer: PublishedFormAnswer,
+    handler: (ctx, request) => publishedFormByKey(ctx, request.params.key ?? "", typeof request.query.language === "string" && /^[a-zA-Z]{2,3}([-_][a-zA-Z0-9]{2,8})*$/.test(request.query.language) ? request.query.language : void 0)
+  },
+  {
+    method: "GET",
+    path: "/forms",
+    doc: { summary: "The forms with their number of submissions and of new ones, and deleted forms that still have submissions" },
+    handler: (ctx) => listSubmissionForms(ctx)
+  },
+  {
+    method: "GET",
+    path: "/unread-count",
+    doc: { summary: "Submissions not opened yet, over every form" },
+    handler: (ctx) => countUnread(ctx)
+  },
+  {
+    // SHADE's Inbox lists these beside what else waits (the manifest's `dash.inbox`).
+    method: "GET",
+    path: "/inbox",
+    doc: { summary: "The newest submissions not opened yet, as SHADE's Inbox lists them" },
+    handler: (ctx) => unreadInbox(ctx)
+  },
+  {
+    method: "GET",
+    path: "/forms/:id/submissions",
+    doc: { summary: "A form's submissions, newest first", query: SubmissionQuery },
+    handler: (ctx, request) => listSubmissions(ctx, request.params.id ?? "", request.query)
+  },
+  {
+    method: "GET",
+    path: "/forms/:id/submissions.csv",
+    personal: true,
+    doc: { summary: "A form's submissions as CSV (a signed-in session only)" },
+    handler: async (ctx, request) => new Response(await exportSubmissions(ctx, request.params.id ?? ""), {
+      headers: {
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": `attachment; filename="submissions-${(request.params.id ?? "").slice(0, 8)}.csv"`
+      }
+    })
+  },
+  {
+    method: "PUT",
+    path: "/forms/:id/submissions/:submission/read",
+    doc: { summary: "Marks a submission read or unread", body: MarkInput },
+    handler: (ctx, request) => markSubmission(ctx, request.params.id ?? "", request.params.submission ?? "", parseInput3(MarkInput, request.body))
+  },
+  {
+    method: "DELETE",
+    path: "/forms/:id/submissions/:submission",
+    doc: { summary: "Deletes one submission" },
+    handler: async (ctx, request) => {
+      await deleteSubmission(ctx, request.params.id ?? "", request.params.submission ?? "");
+      return { ok: true };
+    }
+  },
+  {
+    method: "DELETE",
+    path: "/forms/:id/submissions",
+    doc: { summary: "Deletes every submission of a form" },
+    handler: (ctx, request) => deleteSubmissions(ctx, request.params.id ?? "")
+  }
+];
+
+// server/mcp.ts
+import { and as and3, count as count3, desc as desc3, eq as eq5, inArray, isNull as isNull2, sql as sql3 } from "drizzle-orm";
+import { actAsModule as actAsModule4, assertCan as assertCan2, defineMcpTool, getModuleSettings, inTransaction as inTransaction3, listEntries as listEntries2, notFound as notFound4, recordAudit as recordAudit3 } from "@shadestack/module-sdk/server";
+import * as z12 from "zod";
+var READ2 = "forms.ai.read";
+var TRIAGE = "forms.ai.triage";
+function tool(spec) {
+  return defineMcpTool({ ...spec, action: READ2, readOnly: true });
+}
+var answersAllowed = async (ctx) => (await getModuleSettings(ctx, "forms")).aiAnswers;
+function triaged(row2, withAnswers) {
+  return {
+    id: row2.id,
+    formId: row2.formId,
+    sentAt: row2.createdAt.toISOString(),
+    read: row2.readAt !== null,
+    language: row2.language,
+    filled: row2.answers.filter((answer) => answer.value !== null && answer.value !== "" && answer.value !== false).map((answer) => ({ key: answer.key, kind: answer.kind })),
+    ...withAnswers ? { answers: row2.answers.map(({ key, kind, label, value, choice }) => ({ key, kind, label, value: choice ?? value })) } : {}
+  };
+}
+async function auditAnswers(ctx, rows) {
+  if (!rows.length) return;
+  await inTransaction3(ctx, (inTx) => recordAudit3(inTx.db, ctx, {
+    action: "forms.ai.answers",
+    targetType: "form-submission",
+    targetId: rows.length === 1 ? rows[0].id : rows[0].formId,
+    summary: `An AI tool read the answers of ${rows.length} form submission(s)`,
+    meta: { submissions: rows.map((row2) => row2.id) }
+  }));
+}
+var FormId2 = z12.uuid().describe("A form's id (from forms_list)");
+var SubmissionId = z12.uuid().describe("A submission's id (from forms_submissions)");
+var formsTools = [
+  tool({
+    name: "forms_list",
+    description: "The forms, with how many submissions each has and how many are not read yet. Use it to see what came in. Forms are built in the dash, not here.",
+    input: z12.object({}),
+    handler: async (ctx) => {
+      assertCan2(ctx.actor, READ2);
+      const forms2 = (await listEntries2(actAsModule4(ctx), FORMS, { perPage: 100, status: "any" })).items;
+      const counts = await ctx.db.select({ formId: formsSubmissions.formId, total: count3(), unread: sql3`count(*) filter (where ${formsSubmissions.readAt} is null)`.mapWith(Number) }).from(formsSubmissions).groupBy(formsSubmissions.formId);
+      const byForm = new Map(counts.map((row2) => [row2.formId, row2]));
+      return {
+        answersAllowed: await answersAllowed(ctx),
+        forms: forms2.map((form2) => ({ id: form2.id, title: String(form2.data.title ?? ""), total: byForm.get(form2.id)?.total ?? 0, unread: byForm.get(form2.id)?.unread ?? 0 }))
+      };
+    }
+  }),
+  tool({
+    name: "forms_submissions",
+    description: "A form's submissions, newest first (at most 50): when each was sent, whether it was read, and which fields were filled in. The answers themselves only when the business allowed AI tools to read them (answersAllowed in forms_list); otherwise never.",
+    input: z12.object({ form: FormId2, unreadOnly: z12.boolean().optional().describe("Only those not read yet"), page: z12.number().int().min(1).optional() }),
+    handler: async (ctx, input) => {
+      assertCan2(ctx.actor, READ2);
+      const where = input.unreadOnly ? and3(eq5(formsSubmissions.formId, input.form), isNull2(formsSubmissions.readAt)) : eq5(formsSubmissions.formId, input.form);
+      const rows = await ctx.db.select().from(formsSubmissions).where(where).orderBy(desc3(formsSubmissions.createdAt), desc3(formsSubmissions.id)).limit(50).offset(((input.page ?? 1) - 1) * 50);
+      const withAnswers = await answersAllowed(ctx);
+      if (withAnswers) await auditAnswers(ctx, rows);
+      return { answersAllowed: withAnswers, submissions: rows.map((row2) => triaged(row2, withAnswers)) };
+    }
+  }),
+  tool({
+    name: "forms_submission",
+    description: "One submission: when it was sent, whether it was read, and which fields were filled in. Its answers only when the business allowed AI tools to read them; otherwise never.",
+    input: z12.object({ submission: SubmissionId }),
+    handler: async (ctx, input) => {
+      assertCan2(ctx.actor, READ2);
+      const [row2] = await ctx.db.select().from(formsSubmissions).where(eq5(formsSubmissions.id, input.submission));
+      if (!row2) throw notFound4({ key: "forms.errors.submissionNotFound" }, "Submission not found");
+      const withAnswers = await answersAllowed(ctx);
+      if (withAnswers) await auditAnswers(ctx, [row2]);
+      return { answersAllowed: withAnswers, submission: triaged(row2, withAnswers) };
+    }
+  }),
+  defineMcpTool({
+    name: "forms_mark_read",
+    description: "Marks submissions read (handled) or not read, as the inbox does. Nothing else changes; nothing is sent.",
+    action: TRIAGE,
+    readOnly: false,
+    input: z12.object({ submissions: z12.array(SubmissionId).min(1).max(50), read: z12.boolean().default(true) }),
+    handler: async (ctx, input) => {
+      assertCan2(ctx.actor, TRIAGE);
+      const marked = await ctx.db.update(formsSubmissions).set({ readAt: input.read ? /* @__PURE__ */ new Date() : null }).where(inArray(formsSubmissions.id, input.submissions)).returning({ id: formsSubmissions.id });
+      return { marked: marked.length };
+    }
+  })
+];
+
+// server/starters.ts
+var route = routeCall("forms");
+var isKind = (...kinds) => formula(kinds.map((kind) => `field.kind == '${kind}'`).join(" || "));
+var own = { name: bound(path("field", "key")), required: bound(path("field", "required")) };
+var help = (id2) => when(`${id2}-help-if`, not(call("isEmpty", path("field", "help"))), [el(`${id2}-help`, "small", [show(`${id2}-help-text`, path("field", "help"))])]);
+var line = (id2, kinds, type) => when(`${id2}-if`, isKind(...kinds), [
+  el(id2, "label", [
+    el(`${id2}-words`, "span", [show(`${id2}-text`, path("field", "label"))]),
+    el(`${id2}-control`, "input", [], { ...own, type: literal4(type), autocomplete: bound(path("field", "autocomplete")), ...type === "date" ? {} : { maxlength: literal4(500) } }),
+    help(id2)
+  ])
+]);
+var controls = [
+  line("form-text", ["text", "number"], "text"),
+  line("form-email", ["email"], "email"),
+  line("form-phone", ["phone"], "tel"),
+  line("form-date", ["date"], "date"),
+  when("form-long-if", isKind("textarea"), [
+    el("form-long", "label", [
+      el("form-long-words", "span", [show("form-long-text", path("field", "label"))]),
+      el("form-long-control", "textarea", [], { ...own, rows: literal4(5), maxlength: literal4(1e4), autocomplete: bound(path("field", "autocomplete")) }),
+      help("form-long")
+    ])
+  ]),
+  when("form-list-if", isKind("select"), [
+    el("form-list", "label", [
+      el("form-list-words", "span", [show("form-list-text", path("field", "label"))]),
+      el("form-list-control", "select", [
+        el("form-list-none", "option", [words("form-list-none-text", t2("starters.form.choose"))], { value: literal4("") }),
+        each("form-list-choices", path("field", "choices"), "choice", formula("choice.key ?? ''"), [
+          el("form-list-choice", "option", [show("form-list-choice-text", path("choice", "label"))], { value: bound(path("choice", "key")) })
+        ])
+      ], own),
+      help("form-list")
+    ])
+  ]),
+  // Radio buttons: a fieldset named by its legend, one label around each button. Arrow keys move between them, the
+  // browser's own; the first one carries `required`, which holds for the whole group.
+  when("form-buttons-if", isKind("radio"), [
+    el("form-buttons", "fieldset", [
+      el("form-buttons-legend", "legend", [show("form-buttons-text", path("field", "label"))]),
+      { ...each("form-buttons-choices", path("field", "choices"), "choice", formula("choice.key ?? ''"), [
+        el("form-buttons-choice", "label", [
+          el("form-buttons-control", "input", [], { type: literal4("radio"), name: bound(path("field", "key")), value: bound(path("choice", "key")), required: bound(formula("field.required && index == 0")) }),
+          el("form-buttons-choice-words", "span", [show("form-buttons-choice-text", path("choice", "label"))])
+        ])
+      ]), index: "index" },
+      help("form-buttons")
+    ])
+  ]),
+  when("form-check-if", isKind("checkbox"), [
+    el("form-check", "label", [
+      el("form-check-control", "input", [], { ...own, type: literal4("checkbox") }),
+      el("form-check-words", "span", [show("form-check-text", path("field", "label")), help("form-check")])
+    ])
+  ])
+];
+var form = {
+  name: "forms-form",
+  label: t2("starters.form.label"),
+  description: t2("starters.form.description"),
+  pick: { source: FORMS_SOURCE, parameter: "form", prop: "form", label: t2("starters.form.pick") },
+  component: {
+    tree: {
+      version: 2,
+      nodes: [{
+        id: "form-island",
+        type: "island",
+        render: "client",
+        state: { sent: { type: "text", initial: literal4("") } },
+        children: [el("form-root", "div", [
+          introHead("form"),
+          each("form-each", path("props", "form"), "form", path("form", "id"), [
+            el("form-form", "form", [
+              // What the route needs beside the fields: which form, and the page's language for the messages.
+              el("form-id", "input", [], { type: literal4("hidden"), name: literal4("form"), value: bound(path("form", "id")) }),
+              el("form-language", "input", [], { type: literal4("hidden"), name: literal4("language"), value: bound(path("page", "language")) }),
+              each("form-fields", path("form", "fields"), "field", formula("field.key ?? ''"), controls),
+              // People leave it empty; what a bot fills in is dropped quietly (the module's `submitForm`).
+              el("form-honeypot", "div", [labelledField("form-website", t2("starters.form.website"), el("form-website-control", "input", [], { name: literal4("website"), tabindex: literal4(-1), autocomplete: literal4("off") }))]),
+              // When the form asks for it: its own text, which is kept with the submission.
+              when("form-consent-if", not(call("isEmpty", path("form", "consent"))), [
+                el("form-consent", "label", [
+                  el("form-consent-control", "input", [], { type: literal4("checkbox"), name: literal4("consent"), required: literal4(true) }),
+                  el("form-consent-words", "span", [show("form-consent-text", path("form", "consent"))])
+                ])
+              ]),
+              el("form-submit", "button", [show("form-submit-text", path("form", "submitLabel"))], { type: literal4("submit") }),
+              outcomes("form-status", "sent", {
+                sending: t2("starters.form.outcomes.sending"),
+                done: path("form", "successMessage"),
+                refused: t2("starters.form.outcomes.refused"),
+                busy: t2("starters.form.outcomes.busy"),
+                failed: t2("starters.form.outcomes.failed")
+              })
+              // The page it is on, for the inbox's "Sent from" (kept only when the page has an address on the site), and
+              // the answer to the module's proof-of-work challenge, which the browser works out before it sends (FO7).
+            ], void 0, [on("submit", route("POST", "/submit", { form: true, challenge: true, body: { pageId: path("page", "id") }, status: "sent" }))])
+          ])
+        ])]
+      }]
+    },
+    props: {
+      headline: { type: "text", label: t2("starters.form.props.headline") },
+      intro: { type: "text", label: t2("starters.form.props.intro") },
+      form: { type: "source", source: FORMS_SOURCE, label: t2("starters.form.props.form") }
+    },
+    // What a page shows above the form until an admin changes it (a heading is never empty on a published page).
+    defaults: {
+      headline: t2("starters.form.defaults.headline"),
+      intro: t2("starters.form.defaults.intro")
+    }
+  },
+  local: {
+    ...themeIntroStyles("form"),
+    "form-root": style({ ...stack("space-6"), "max-width": rem(40) }),
+    "form-form": style(stack("space-4")),
+    ...Object.fromEntries(["form-text", "form-email", "form-phone", "form-date"].flatMap((id2) => [[id2, style(stack("space-1"))], [`${id2}-control`, style(themeControl())]])),
+    "form-long": style(stack("space-1")),
+    "form-long-control": style(themeControl()),
+    "form-list": style(stack("space-1")),
+    "form-list-control": style(themeControl()),
+    "form-buttons": style({ ...stack("space-2"), ...sides("padding", px(0)), ...sides("margin", px(0)), "border-top-width": px(0), "border-right-width": px(0), "border-bottom-width": px(0), "border-left-width": px(0) }),
+    "form-buttons-legend": style({ ...sides("padding", px(0)), "margin-bottom": v("space-1") }),
+    "form-buttons-choice": style({ "display": kw("flex"), "align-items": kw("center"), "column-gap": v("space-2") }),
+    "form-check": style({ "display": kw("flex"), "align-items": kw("start"), "column-gap": v("space-2") }),
+    "form-honeypot": style({ display: kw("none") }),
+    "form-consent": style({ "display": kw("flex"), "align-items": kw("start"), "column-gap": v("space-2") }),
+    "form-submit": style({ "justify-self": kw("start"), ...sides("padding", v("space-3"), v("space-6")), ...radius(v("radius")), "background-color": v("color-primary"), "color": v("color-primary-contrast"), "font-weight": num2(600) }),
+    "form-status": style({ "font-weight": num2(600) })
+  },
+  classes: []
+};
+var STARTERS = [form];
+
+// module.ts
+var module_default = defineModule({
+  name: "forms",
+  version: "0.1.0",
+  shade: "^0.1.0-next.0",
+  description: "Forms editors build, sent from the site, kept in an inbox in the dash.",
+  // What the module's own actor reads (decision 0011): its forms, to check what visitors send and show them on pages.
+  uses: [`collections.${FORMS}.read`],
+  // What it may do (SHADE decision 0011): its public route (the site's forms) and admin routes, notifications by email,
+  // the submissions' personal data, its dashboard widget, and hearing its forms published (subscribe). Its submissions
+  // refer to contacts, which the consent screen lists under accounts; optional, as visitors send forms without an account.
+  capabilities: { http: {}, email: {}, personalData: {}, accounts: { need: "optional" }, dashPlaces: {}, subscribe: {}, channels: { kinds: { submission: "A form was sent: which form, when, and a link to it in the inbox (never the answers)" } } },
+  // One event for every form (SHADE decision 0012 point 24): a subscriber filters on `form.key`. Not sent out as a
+  // webhook yet: which forms' answers may leave is chosen per form, after 0.1.0.
+  emits: {
+    "submission.received": { description: "A visitor sent a form: its answers by field key and purpose", data: SubmissionReceived, personal: true }
+  },
+  // Whether the AI's tools may read what visitors sent: off by default (Dimitri, 18 November 2026).
+  settings: { fields: SETTINGS_FIELDS },
+  collections: [forms],
+  saveChecks: { [FORMS]: checkFormSave },
+  publishChecks: { [FORMS]: checkFormPublish },
+  dataSources: [formsSource],
+  db: {
+    tables: { formsSubmissions, formsContracts, formsChallenges },
+    // Its form collection's tables (`pnpm collections`), in its own migrations too.
+    collectionTables,
+    migrationsFolder: "migrations"
+  },
+  // The email to a form's addresses and the sender's confirmation (batch FO1), which admins may edit on SHADE's
+  // Messages screen (decision 0013 point 25).
+  emailTemplates: { submission: SUBMISSION, confirmation: CONFIRMATION },
+  // The sender's confirm-your-address link in that confirmation: SHADE's signed links (decision 0002 point 21.8).
+  links: { purposes: LINK_PURPOSES },
+  server: { routes },
+  // A version's contract is kept when it goes live, so what was published is what publishing compares with next.
+  on: {
+    "entries.entry.published": async (ctx, event) => {
+      if (event.data.collection !== FORMS || !event.data.versionId || !event.data.entry) return;
+      await keepContract(ctx.db, event.subject.id, event.data.versionId, event.data.entry.data);
+    }
+  },
+  // The Form starter it gives the website editor (SHADE decision 0012 point 26): picked per form, only while the website
+  // module is installed and on; a site on another frontend posts to the same route.
+  contributes: { website: { starters: STARTERS } },
+  dash: {
+    locales: "dash/locales",
+    pages: [
+      { path: "/modules/forms/submissions", name: "forms-submissions", file: "dash/SubmissionsPage.vue" }
+    ],
+    sidebar: [
+      { label: "forms.sidebar", icon: "i-lucide-inbox", to: "/modules/forms/submissions", requires: "forms.submissions.read", badge: "/unread-count", section: "content" }
+    ],
+    // What waits: the submissions nobody opened yet, in SHADE's Inbox.
+    inbox: [
+      { id: "submissions", label: "forms.sidebar", icon: "i-lucide-inbox", requires: "forms.submissions.read", count: "/unread-count", items: "/inbox", to: "/modules/forms/submissions" }
+    ],
+    widgets: [
+      { id: "unread", label: "forms.widgets.unread", description: "forms.widgets.unreadDescription", file: "dash/UnreadWidget.vue", requires: "forms.submissions.read", size: "small", sizes: ["small"] }
+    ]
+  },
+  // Tools for an AI assistant (E3b): read and triage only, the answers only while an admin allows them (`aiAnswers`).
+  mcp: { tools: formsTools },
+  // The inbox's actions: editors read and delete what visitors sent, as they did in core; the AI never holds them, only
+  // its triage action, which shows no answers unless the setting allows them.
+  permissions: {
+    actions: FORMS_ACTIONS,
+    grants: { editor: ["forms.submissions.read", "forms.submissions.delete"], ai: ["forms.ai.read", "forms.ai.triage"] }
+  },
+  // A year by default, 30 days at least (decision 0017).
+  retention: [
+    {
+      key: "submissions",
+      label: "forms.retention.submissions",
+      defaultDays: 365,
+      minDays: 30,
+      purge: async (db, before) => (await db.delete(formsSubmissions).where(lt2(formsSubmissions.createdAt, before)).returning({ id: formsSubmissions.id })).length
+    }
+  ],
+  // What a person can ask to see or have deleted (decision 0017), by their contacts (SHADE decision 0002 point 24): the
+  // submissions linked to them through the field with purpose `email`.
+  personalData: [
+    {
+      key: "submissions",
+      label: "forms.privacy.submissions",
+      tables: [formsSubmissions],
+      find: async (ctx, _email, _accountIds, contactIds) => contactIds.length ? (await ctx.db.select({ row: formsSubmissions, email: contactEmail(formsSubmissions.contactId) }).from(formsSubmissions).where(inArray2(formsSubmissions.contactId, [...contactIds]))).map(({ row: row2, email: email4 }) => ({
+        form: row2.formId,
+        email: email4,
+        answers: row2.answers.map((answer) => ({ label: answer.label, value: answer.value })),
+        language: row2.language,
+        page: row2.pageId,
+        consent: row2.consent,
+        createdAt: row2.createdAt.toISOString(),
+        ipHash: row2.ipHash
+      })) : [],
+      erase: async (ctx, _email, _accountIds, contactIds) => contactIds.length ? (await ctx.db.delete(formsSubmissions).where(inArray2(formsSubmissions.contactId, [...contactIds])).returning({ id: formsSubmissions.id })).length : 0
+    }
+  ]
+});
+export {
+  Answer,
+  ChallengeAnswer,
+  FIELD_KINDS,
+  FIELD_ROLES,
+  FieldKey,
+  FieldKind,
+  FieldRole,
+  KIND_LABELS,
+  MarkInput,
+  PublishedFormAnswer,
+  RESERVED_KEYS,
+  ROLE_LABELS,
+  Submission,
+  SubmissionQuery,
+  SubmissionReceived,
+  SubmitInput,
+  module_default as default,
+  forms,
+  toPublishedForm
+};

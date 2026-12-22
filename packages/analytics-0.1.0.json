@@ -1,0 +1,189 @@
+{
+  "format": 3,
+  "name": "analytics",
+  "version": "0.1.0",
+  "shade": "^0.1.0-next.0",
+  "description": "Page views without cookies: of the site, and of other sites with a script tag.",
+  "capabilities": {
+    "http": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "DELETE /goals/:name (session)",
+        "DELETE /sites/:id (session)",
+        "GET /report (session)",
+        "GET /script.js (public, cached 3600 s)",
+        "GET /sites (session)",
+        "POST /event (public)",
+        "POST /goals (session)",
+        "POST /hit (public)",
+        "POST /sites (session)"
+      ]
+    },
+    "subscribe": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "hears packages.module.settings-changed"
+      ]
+    },
+    "consent": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "asks for consent instead while its settings say so",
+        "category statistics",
+        "category statistics gates its site head part",
+        "exempt: Counts page views on this instance only: no cookies, no IP address or browser string kept, a visitor recognised for one day."
+      ]
+    },
+    "dashPlaces": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "widgets visits"
+      ]
+    }
+  },
+  "uses": [
+    "rebuild.request"
+  ],
+  "bundled": [],
+  "dashPlaces": {
+    "widgets": [
+      "visits"
+    ]
+  },
+  "files": [
+    {
+      "path": "dash-dist/chunks/chunk-2QCZYFPL.mjs",
+      "hash": "b41fa11d53b80d07b12dda8e4b5ab355417ae9651c56b80374d93135c0716ff2",
+      "size": 3655
+    },
+    {
+      "path": "dash-dist/dash/AnalyticsPage.mjs",
+      "hash": "2c73dc1d98ec4e11e8ac699337429538bb7a3ef372028c19d3f44ccbdeda86b1",
+      "size": 16639
+    },
+    {
+      "path": "dash-dist/dash/VisitsWidget.mjs",
+      "hash": "d70939484588ed0af73e401864fb45cb3340f1efebcc4e8de7e668d136978186",
+      "size": 2442
+    },
+    {
+      "path": "dash-dist/style.css",
+      "hash": "6e3a9c3f9f463b4aec234cf5886f101fbecc5caa18afe1fdf0c630ba2b6132a7",
+      "size": 6434
+    },
+    {
+      "path": "dash/locales/en.json",
+      "hash": "d380bbeb8107b44a520ac0a187007d24bc85746824b5cce790fa721af3831a07",
+      "size": 5584
+    },
+    {
+      "path": "dash/locales/errors.nl.json",
+      "hash": "a0c69702636c932077d809508c1aa018bffb577aecd8f6aad0a2b335de5cff29",
+      "size": 512
+    },
+    {
+      "path": "dash/locales/nl.json",
+      "hash": "90cb8beba0626cd348005c7d137e1663ab9e39c4dd8a02fc04d45929f2731a56",
+      "size": 5986
+    },
+    {
+      "path": "locales/en.json",
+      "hash": "efbf7134e9d50ce7ba4febbe8b3ef4a1312e843aa98feb82b7579a175cd8bb7f",
+      "size": 824
+    },
+    {
+      "path": "locales/nl.json",
+      "hash": "b484f51a92d6e86f817f46e48045910dfb98adbd132d4b3ac9fdb87fb3d1c8cd",
+      "size": 828
+    },
+    {
+      "path": "migrations/0000_analytics.sql",
+      "hash": "7922f7675617d1f5d9c207ee6a802d7c18e26de0f1b39fe8aa7e8845bc7ab87a",
+      "size": 1559
+    },
+    {
+      "path": "migrations/0001_goals.sql",
+      "hash": "791629461d461d806f7c3a9ef47e8605a548305481a5a2ad11e8da7248e89209",
+      "size": 799
+    },
+    {
+      "path": "migrations/0002_campaigns.sql",
+      "hash": "da4e04af671f831f53f33451ecc607d57fda9b20a73bcebe5b31466dba5af03e",
+      "size": 447
+    },
+    {
+      "path": "migrations/0003_paths.sql",
+      "hash": "5ae854db3ebe22644ba018f77a91e40a74297f9d7045b8a03786151da827df98",
+      "size": 396
+    },
+    {
+      "path": "migrations/0004_breakdowns.sql",
+      "hash": "e36b0df32e40befe0d810b94a0b527c4b2bf428220ad0e36d2dc6211c347ae62",
+      "size": 395
+    },
+    {
+      "path": "migrations/meta/_journal.json",
+      "hash": "9a764f98a44c368b15e908135d47ba1483fb94ec1d6b411b68d74a1795333e9d",
+      "size": 744
+    },
+    {
+      "path": "migrations/meta/0000_snapshot.json",
+      "hash": "d7d9cfe68155d019c90c833fa70c9c6876d37ba46491dcce033bf9225647f161",
+      "size": 6541
+    },
+    {
+      "path": "migrations/meta/0001_snapshot.json",
+      "hash": "f32027c7505dca2f54c5806d1a847a01a0b3647e814405f47f5f14d6cd9a4b42",
+      "size": 9483
+    },
+    {
+      "path": "migrations/meta/0002_snapshot.json",
+      "hash": "b46dbbb14ae4e2fe957df49a90b6bec8d4ecb6f2a5b3f4c605cc2700bf51d407",
+      "size": 11413
+    },
+    {
+      "path": "migrations/meta/0003_snapshot.json",
+      "hash": "c4514be445a304d292cdecd356a083e3614833b3633a6a90ac6986bcdfe3176f",
+      "size": 13151
+    },
+    {
+      "path": "migrations/meta/0004_snapshot.json",
+      "hash": "bcc7a29c556b49287d0ff17941cec9df5ef048fa4eb716656601599771279b6c",
+      "size": 14884
+    },
+    {
+      "path": "module.mjs",
+      "hash": "85cb3390d7178a0c2af4ad44bbc3a10dcf1cb9b610cc7b2df1259b8c315fb6b7",
+      "size": 122696
+    },
+    {
+      "path": "shared/actions.ts",
+      "hash": "92c6ce60f692e914e12a005fe2ff10218e0e57b44243b1cd6002a9cb8d965d8e",
+      "size": 728
+    },
+    {
+      "path": "shared/analytics.ts",
+      "hash": "2eb57ba89d1e229a0e8399c944b12e2388689244bba7ed28442c40e4d40046dd",
+      "size": 5153
+    },
+    {
+      "path": "site/Head.astro",
+      "hash": "6da872cee6e27ec750d495d94471b34d4649801b80447f1d647dca6cac156289",
+      "size": 2340
+    },
+    {
+      "path": "site/index.ts",
+      "hash": "466d715e44ac2716fa2ad5b10c7ec3ea406a6141704c27b8b36ec1bf9481e2e4",
+      "size": 268
+    }
+  ],
+  "kind": "package",
+  "signature": {
+    "key": "main",
+    "value": "L1saC3j1lexGFw+aRoST8RWfmkgIMzJX9aCG04w/pekeLGtn+XSo7RakIUqvwAq6YCwpEIeMgK0cGpHgGxwLBg=="
+  }
+}

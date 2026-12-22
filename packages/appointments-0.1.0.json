@@ -1,0 +1,264 @@
+{
+  "format": 3,
+  "name": "appointments",
+  "version": "0.1.0",
+  "shade": "^0.1.0-next.0",
+  "description": "Appointment booking: opening hours, free times on the site, bookings in the dash.",
+  "capabilities": {
+    "http": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "DELETE /locations/:id (session)",
+        "DELETE /opening-hours (session)",
+        "DELETE /services/:id (session)",
+        "GET /appointments (session)",
+        "GET /appointments/soon (session)",
+        "GET /appointments/soon-count (session)",
+        "GET /contacts/:id/appointments (session)",
+        "GET /host/appointments (account: bookings.read)",
+        "GET /host/locations (account)",
+        "GET /locations (session)",
+        "GET /my/appointments (account: bookings.own)",
+        "GET /my/reminders (account)",
+        "GET /opening-hours (session)",
+        "GET /services (session)",
+        "GET /slots (public)",
+        "PATCH /services/:id (session)",
+        "POST /appointments/:id/cancel (session)",
+        "POST /book (public)",
+        "POST /host/cancel (account: bookings.manage)",
+        "POST /host/members (account: host.assign)",
+        "POST /locations (session)",
+        "POST /my/cancel (account: bookings.own)",
+        "POST /services (session)",
+        "POST /services/:id/move (session)",
+        "POST /waitlist (public)",
+        "PUT /my/reminders (account)",
+        "PUT /opening-hours (session)"
+      ]
+    },
+    "subscribe": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "hears holds.hold.freed",
+        "hears packages.module.settings-changed"
+      ]
+    },
+    "realtime": {
+      "need": "optional",
+      "params": {},
+      "lines": [
+        "socket /slots/live (public)"
+      ]
+    },
+    "notify": {
+      "need": "required",
+      "params": {
+        "methods": [
+          "email"
+        ]
+      },
+      "lines": [
+        "email"
+      ]
+    },
+    "email": {
+      "need": "required",
+      "params": {},
+      "lines": []
+    },
+    "accounts": {
+      "need": "optional",
+      "params": {},
+      "lines": [
+        "role booking-manager",
+        "role booking-manager can give host",
+        "role booking-manager per locations",
+        "role booking-manager: bookings.manage",
+        "role booking-manager: bookings.read",
+        "role booking-manager: host.assign",
+        "role customer",
+        "role customer everywhere",
+        "role customer for every account",
+        "role customer: bookings.own",
+        "role host",
+        "role host per locations",
+        "role host: bookings.manage",
+        "role host: bookings.read",
+        "route GET /host/appointments (bookings.read)",
+        "route GET /host/locations",
+        "route GET /my/appointments (bookings.own)",
+        "route GET /my/reminders",
+        "route POST /host/cancel (bookings.manage)",
+        "route POST /host/members (host.assign)",
+        "route POST /my/cancel (bookings.own)",
+        "route PUT /my/reminders",
+        "table appointments_bookings"
+      ]
+    },
+    "personalData": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "appointments"
+      ]
+    },
+    "dashPlaces": {
+      "need": "required",
+      "params": {},
+      "lines": [
+        "contactPanels appointments",
+        "widgets soon"
+      ]
+    }
+  },
+  "uses": [],
+  "bundled": [],
+  "dashPlaces": {
+    "widgets": [
+      "soon"
+    ],
+    "contactPanels": [
+      "appointments"
+    ]
+  },
+  "files": [
+    {
+      "path": "dash-dist/chunks/chunk-O63DSM2X.mjs",
+      "hash": "3151a293610bcacb782abfae1618372779fb176ecd0428e506dd7f979e9fc7c5",
+      "size": 3797
+    },
+    {
+      "path": "dash-dist/chunks/chunk-YRZMFAOJ.mjs",
+      "hash": "e9dfe80a217632a5e0b87b872945a4281b18e05a0ddc9bc51aba946e3da4213b",
+      "size": 65
+    },
+    {
+      "path": "dash-dist/dash/AppointmentsPage.mjs",
+      "hash": "c6613f36cf541f2ad51fc72c4527eda89e164589d4b4b1e7f186b2fa6f96d146",
+      "size": 153881
+    },
+    {
+      "path": "dash-dist/dash/ContactAppointments.mjs",
+      "hash": "ab366092e929016ddabf023d46ab22a02e615374791bba7f669f903f2ec1bcb3",
+      "size": 1203
+    },
+    {
+      "path": "dash-dist/dash/SoonWidget.mjs",
+      "hash": "8b14900d8f595ad3c9328cff5e443c23cbd7e3470e44a546a3f311c63db3b048",
+      "size": 2385
+    },
+    {
+      "path": "dash-dist/style.css",
+      "hash": "1218d7fe5244919c74825037840d7af8ec0cabcb873d9e9f000bfc59c47d30c9",
+      "size": 10613
+    },
+    {
+      "path": "dash/locales/en.json",
+      "hash": "978c0de8772cae67e1e19d0d9ebda4653e2ae242df881b685d865a6d4465610c",
+      "size": 8972
+    },
+    {
+      "path": "dash/locales/errors.nl.json",
+      "hash": "000ba617e81c45eeb04ac74388fe97cc8f6b6bb1293cf7d2c0f8f85b326e4f61",
+      "size": 553
+    },
+    {
+      "path": "dash/locales/nl.json",
+      "hash": "e318da2346e2c2caf2c15e6df95f0e488afb41664d33c99480eb359f39e1d2a0",
+      "size": 9495
+    },
+    {
+      "path": "locales/en.json",
+      "hash": "b96a80f2c5153fa04b620d06fed2e245d5621befbf9ee2baa70ebff8d7ceba83",
+      "size": 10983
+    },
+    {
+      "path": "locales/nl.json",
+      "hash": "8266ff76bc7dd2b0946fe6735cc68765e8591b34643731c12d9004ab1c0091e4",
+      "size": 11337
+    },
+    {
+      "path": "migrations/0000_appointments.sql",
+      "hash": "16d0c1f54b2944312340fec4c31a498303d4d75d97b1735710ff27dae560817d",
+      "size": 2060
+    },
+    {
+      "path": "migrations/0001_contacts.sql",
+      "hash": "82749c4af54a09f3b061a09338f2de7144a9df88546feec4ccb12e52923c81f3",
+      "size": 776
+    },
+    {
+      "path": "migrations/0002_calendar_holds_waitlist.sql",
+      "hash": "e46bf287c60440cf8e943088b319da83a306b889428fe494c74eade1172545c1",
+      "size": 1230
+    },
+    {
+      "path": "migrations/0003_booking_id_goes.sql",
+      "hash": "724a7cf9f2b50be4365c4579c1a934f6bdfab8df0b7b65d5c84fa0dbc770d80a",
+      "size": 61
+    },
+    {
+      "path": "migrations/0004_services.sql",
+      "hash": "f838dda94248dfa5448d3f9e1e0a96c62fb8cd34f003096b8b6bae2df94abf86",
+      "size": 1635
+    },
+    {
+      "path": "migrations/meta/_journal.json",
+      "hash": "fb818649a071dba17020a37b7bf3a7868ecb9f0c834b38ebcbf6cce6a71e4444",
+      "size": 772
+    },
+    {
+      "path": "migrations/meta/0000_snapshot.json",
+      "hash": "8038f0880bad97138285898c3af3bb4fcc080ebae267a9ffa0bce875212b7d1c",
+      "size": 6152
+    },
+    {
+      "path": "migrations/meta/0001_snapshot.json",
+      "hash": "390263882195b134ac84a00c0021be24e8300577c9c2fb476628dab0fc34ceb0",
+      "size": 6578
+    },
+    {
+      "path": "migrations/meta/0002_snapshot.json",
+      "hash": "bc8817882d7f5fd9e87f9fbb3513bd4847b192fe38ec6424b5e0e52d1466f0c5",
+      "size": 8891
+    },
+    {
+      "path": "migrations/meta/0003_snapshot.json",
+      "hash": "c07a5c56fcf49ef3d06ca68e7246c4f750cd5e687cadb0c63e80930c3ac4ca66",
+      "size": 8740
+    },
+    {
+      "path": "migrations/meta/0004_snapshot.json",
+      "hash": "a6bbf19138caf3c65a2d62758e2a3ec0adc973277b856b8d378e93696d6291cc",
+      "size": 12763
+    },
+    {
+      "path": "module.mjs",
+      "hash": "9b28f65f0413f78523d68946a6e86a1421607a7b84e2103849556fab667af63e",
+      "size": 220786
+    },
+    {
+      "path": "shared/actions.ts",
+      "hash": "61215848ea239a42e4d87ff128a7ff218cf86c430e09b1db59124fd942a71223",
+      "size": 591
+    },
+    {
+      "path": "shared/schema.ts",
+      "hash": "a8fbf6842bf130b5679a4d8502fdc48fa56168d82695b9d89cdaa5e3ff303c4b",
+      "size": 12644
+    },
+    {
+      "path": "shared/settings.ts",
+      "hash": "2156ecae1c98c75f642282916471ae936d32801b7b0fcb1d100916d975663480",
+      "size": 2287
+    }
+  ],
+  "kind": "package",
+  "signature": {
+    "key": "main",
+    "value": "QdU+/oOeVxD6ac79WCesbAfAo8Boy6YXzxm6j2nh3pGwmitcFrqCT79eIY/wut3yEMe5/7DVYTCk4/L2aAO1Aw=="
+  }
+}

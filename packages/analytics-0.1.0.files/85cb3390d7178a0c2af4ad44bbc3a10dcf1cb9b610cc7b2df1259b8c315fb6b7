@@ -1,0 +1,2648 @@
+// module.ts
+import { lt } from "drizzle-orm";
+import { defineModule, getModuleSettings, localParts as localParts2, readSiteSettings as readSiteSettings2, requestRebuild } from "@shadestack/module-sdk/server";
+
+// server/analytics.sql.ts
+import { createdAt, id, teamMemberReference } from "@shadestack/module-sdk/server";
+import { date, index, integer, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
+var analyticsSites = pgTable("analytics_sites", {
+  id: id(),
+  name: text("name").notNull(),
+  /** `https://www.example.com`: hits must come from here. */
+  origin: text("origin").notNull().unique(),
+  /** Public: in the script tag. Names the site, proves nothing on its own (the origin does). */
+  key: text("key").notNull().unique(),
+  createdBy: teamMemberReference("created_by"),
+  createdAt: createdAt(),
+  lastHitAt: timestamp("last_hit_at", { withTimezone: true })
+});
+var analyticsDaily = pgTable("analytics_daily", {
+  site: text("site").notNull().default(""),
+  day: date("day").notNull(),
+  path: text("path").notNull(),
+  views: integer("views").notNull().default(0),
+  visitors: integer("visitors").notNull().default(0)
+}, (t3) => [
+  primaryKey({ columns: [t3.site, t3.day, t3.path] })
+]);
+var analyticsSeen = pgTable("analytics_seen", {
+  site: text("site").notNull().default(""),
+  day: date("day").notNull(),
+  hash: text("hash").notNull(),
+  path: text("path").notNull()
+}, (t3) => [
+  primaryKey({ columns: [t3.site, t3.day, t3.hash, t3.path] })
+]);
+var analyticsReferrers = pgTable("analytics_referrers", {
+  site: text("site").notNull().default(""),
+  day: date("day").notNull(),
+  host: text("host").notNull(),
+  views: integer("views").notNull().default(0)
+}, (t3) => [
+  primaryKey({ columns: [t3.site, t3.day, t3.host] }),
+  index("analytics_referrers_day_idx").on(t3.day)
+]);
+var analyticsGoals = pgTable("analytics_goals", {
+  name: text("name").primaryKey(),
+  createdBy: teamMemberReference("created_by"),
+  createdAt: createdAt()
+});
+var analyticsGoalsDaily = pgTable("analytics_goals_daily", {
+  site: text("site").notNull().default(""),
+  day: date("day").notNull(),
+  goal: text("goal").notNull(),
+  path: text("path").notNull(),
+  count: integer("count").notNull().default(0)
+}, (t3) => [
+  primaryKey({ columns: [t3.site, t3.day, t3.goal, t3.path] }),
+  index("analytics_goals_daily_day_idx").on(t3.day)
+]);
+var analyticsCampaigns = pgTable("analytics_campaigns", {
+  site: text("site").notNull().default(""),
+  day: date("day").notNull(),
+  source: text("source").notNull(),
+  medium: text("medium").notNull(),
+  campaign: text("campaign").notNull(),
+  views: integer("views").notNull().default(0)
+}, (t3) => [
+  primaryKey({ columns: [t3.site, t3.day, t3.source, t3.medium, t3.campaign] }),
+  index("analytics_campaigns_day_idx").on(t3.day)
+]);
+var analyticsPaths = pgTable("analytics_paths", {
+  site: text("site").notNull().default(""),
+  day: date("day").notNull(),
+  from: text("from_path").notNull(),
+  to: text("to_path").notNull(),
+  views: integer("views").notNull().default(0)
+}, (t3) => [
+  primaryKey({ columns: [t3.site, t3.day, t3.from, t3.to] }),
+  index("analytics_paths_day_idx").on(t3.day)
+]);
+var analyticsBreakdowns = pgTable("analytics_breakdowns", {
+  site: text("site").notNull().default(""),
+  day: date("day").notNull(),
+  kind: text("kind").notNull(),
+  value: text("value").notNull(),
+  views: integer("views").notNull().default(0)
+}, (t3) => [
+  primaryKey({ columns: [t3.site, t3.day, t3.kind, t3.value] }),
+  index("analytics_breakdowns_day_idx").on(t3.day)
+]);
+
+// server/routes.ts
+import { parseInput as parseInput2 } from "@shadestack/module-sdk/server";
+
+// shared/analytics.ts
+import * as z from "zod";
+var AnalyticsHit = z.object({
+  /** The page's path, without query or fragment. */
+  path: z.string().max(500),
+  /** `document.referrer`, if any. */
+  referrer: z.string().max(2e3).optional(),
+  /** Another site's key (decision 0017); SHADE's own site sends none. */
+  site: z.string().max(64).optional(),
+  /** The campaign parameters in the page's address, when it has them (AN3): `utm_source`, `utm_medium`, `utm_campaign`. */
+  utm: z.object({ source: z.string().max(500).optional(), medium: z.string().max(500).optional(), campaign: z.string().max(500).optional() }).optional(),
+  /** The device's class at that moment (AN5), worked out in the browser; nothing else of the screen is sent. */
+  device: z.enum(["phone", "tablet", "desktop"]).optional(),
+  /** The page's language (AN5), as its `lang` says (`nl`, `en-GB`). */
+  language: z.string().max(35).optional()
+});
+var GoalName = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, { message: "Use lower case letters, digits and dashes, at most 40" });
+var AnalyticsEvent = z.object({
+  /** One of the goals the admin defined; others are refused. */
+  goal: GoalName,
+  /** The path of the page it happened on, without query or fragment. */
+  path: z.string().max(500),
+  /** Another site's key (decision 0017); SHADE's own site sends none. */
+  site: z.string().max(64).optional()
+});
+var CreateAnalyticsGoalInput = z.object({ name: GoalName });
+var AnalyticsQuery = z.object({
+  /** How many days back, today included. */
+  days: z.coerce.number().int().refine((days) => [7, 30, 90].includes(days), "One of 7, 30 or 90").default(30),
+  /** A registered site's id (decision 0017); SHADE's own site when missing. */
+  site: z.uuid().optional()
+});
+var PagePathsQuery = AnalyticsQuery.extend({
+  from: z.string().max(500).optional(),
+  to: z.string().max(500).optional()
+});
+var CreateAnalyticsSiteInput = z.object({
+  name: z.string().trim().min(1, "Required").max(80),
+  /** The site's address; only its origin is kept. */
+  address: z.url({ protocol: /^https?$/, message: "Use an address such as https://www.example.com" }).max(500)
+});
+
+// server/analytics.ts
+import { randomBytes } from "node:crypto";
+import { and, asc, count, desc, eq, gte, lte, ne, sql } from "drizzle-orm";
+import * as z2 from "zod";
+import { addDays, assertCan, conflict, countryOfIp, ipCountriesMonth, isBot, localParts, notFound, parseInput, isSitePath, primaryLanguage, readSiteSettings, recordAudit, teamMemberIdOf, accountApiUrl, validation } from "@shadestack/module-sdk/server";
+var MAX_PATHS_PER_DAY = 2e3;
+var MAX_REFERRERS_PER_DAY = 500;
+var MAX_CAMPAIGNS_PER_DAY = 500;
+var MAX_PAGE_PAIRS_PER_DAY = 2e3;
+var MAX_BREAKDOWN_VALUES_PER_DAY = { "device": 3, "country": 300, "language": 200, "not-found": 2e3 };
+var MAX_CAMPAIGN_LENGTH = 100;
+var MAX_GOAL_PAGES_PER_DAY = 2e3;
+var MAX_GOALS = 50;
+var OTHER = "(other)";
+function campaignOf(utm) {
+  const clean = (value) => {
+    const text4 = (value ?? "").trim().toLowerCase().slice(0, MAX_CAMPAIGN_LENGTH);
+    return text4.includes("@") ? "" : text4;
+  };
+  const found = { source: clean(utm?.source), medium: clean(utm?.medium), campaign: clean(utm?.campaign) };
+  return found.source || found.medium || found.campaign ? found : null;
+}
+async function sourceOf(ctx, sent, origin) {
+  const settings = await readSiteSettings(ctx.db);
+  if (sent.site) {
+    const [registered] = await ctx.db.select().from(analyticsSites).where(eq(analyticsSites.key, sent.site));
+    if (!registered || !origin || origin !== registered.origin) return null;
+    const path3 = await countedPath(ctx, sent.path, false);
+    return path3 ? { site: registered.id, path: path3, ownHost: new URL(registered.origin).hostname.toLowerCase(), settings, missing: false } : null;
+  }
+  const path2 = pagePath(sent.path);
+  if (!path2) return null;
+  const siteUrl = new URL(settings.siteUrl);
+  if (origin && origin !== siteUrl.origin) return null;
+  return { site: "", path: path2, ownHost: siteUrl.hostname.toLowerCase(), settings, missing: !await isSitePath(ctx.db, path2) };
+}
+function pagePath(sent, own = true) {
+  const path2 = sent.split(/[?#]/)[0].replace(/\/+$/, "") || "/";
+  if (!path2.startsWith("/")) return null;
+  if (own && /^\/(preview|account|pagefind|_astro|_server-islands)(\/|$)/.test(path2)) return null;
+  return path2;
+}
+async function countedPath(ctx, sent, own) {
+  const path2 = pagePath(sent, own);
+  if (!path2 || !own) return path2;
+  return await isSitePath(ctx.db, path2) ? path2 : null;
+}
+async function countBreakdown(tx, site, day, kind, value) {
+  const [{ values, same }] = await tx.select({
+    values: sql`count(*)::int`,
+    same: sql`(count(*) filter (where ${analyticsBreakdowns.value} = ${value}))::int`
+  }).from(analyticsBreakdowns).where(and(eq(analyticsBreakdowns.site, site), eq(analyticsBreakdowns.day, day), eq(analyticsBreakdowns.kind, kind), ne(analyticsBreakdowns.value, OTHER)));
+  const counted = same || values < MAX_BREAKDOWN_VALUES_PER_DAY[kind] ? value : OTHER;
+  await tx.insert(analyticsBreakdowns).values({ site, day, kind, value: counted, views: 1 }).onConflictDoUpdate({ target: [analyticsBreakdowns.site, analyticsBreakdowns.day, analyticsBreakdowns.kind, analyticsBreakdowns.value], set: { views: sql`${analyticsBreakdowns.views} + 1` } });
+}
+async function previousPage(ctx, referrer, ownHost, path2, own) {
+  let url2;
+  try {
+    url2 = new URL(referrer ?? "");
+  } catch {
+    return null;
+  }
+  if (url2.hostname.toLowerCase() !== ownHost) return null;
+  const from = await countedPath(ctx, url2.pathname, own);
+  return from && from !== path2 ? from : null;
+}
+async function recordHit(ctx, input, client, now = /* @__PURE__ */ new Date()) {
+  const hit = parseInput(AnalyticsHit, input);
+  if (!ctx.vault || isBot(client.userAgent)) return;
+  const source = await sourceOf(ctx, hit, client.origin);
+  if (!source) return;
+  const { site, path: path2, ownHost, settings } = source;
+  const day = localParts(now, settings.timeZone).date;
+  if (source.missing) {
+    await ctx.db.transaction((tx) => countBreakdown(tx, site, day, "not-found", path2));
+    return;
+  }
+  const country = countryOfIp(client.ip);
+  const page = primaryLanguage(hit.language);
+  const preferred = primaryLanguage(client.acceptLanguage);
+  const hash = ctx.vault.hash(`analytics|${site}|${day}|${client.ip ?? ""}|${client.userAgent}`);
+  let referrer = null;
+  try {
+    const host = hit.referrer ? new URL(hit.referrer).hostname.toLowerCase() : "";
+    if (host && host !== ownHost) referrer = host.replace(/^www\./, "").slice(0, 253);
+  } catch {
+  }
+  const campaign = campaignOf(hit.utm);
+  const from = referrer ? null : await previousPage(ctx, hit.referrer, ownHost, path2, !site);
+  await ctx.db.transaction(async (tx) => {
+    if (site) {
+      const [still] = await tx.select({ id: analyticsSites.id }).from(analyticsSites).where(eq(analyticsSites.id, site)).for("key share");
+      if (!still) return;
+    }
+    const [{ paths, known }] = await tx.select({
+      paths: sql`count(*)::int`,
+      known: sql`(count(*) filter (where ${analyticsDaily.path} = ${path2}))::int`
+    }).from(analyticsDaily).where(and(eq(analyticsDaily.site, site), eq(analyticsDaily.day, day), ne(analyticsDaily.path, ""), ne(analyticsDaily.path, OTHER)));
+    const counted = known || paths < MAX_PATHS_PER_DAY ? path2 : OTHER;
+    const seen = async (scope) => (await tx.insert(analyticsSeen).values({ site, day, hash, path: scope }).onConflictDoNothing().returning()).length > 0;
+    for (const scope of ["", counted]) {
+      const isNew = await seen(scope);
+      await tx.insert(analyticsDaily).values({ site, day, path: scope, views: 1, visitors: isNew ? 1 : 0 }).onConflictDoUpdate({
+        target: [analyticsDaily.site, analyticsDaily.day, analyticsDaily.path],
+        set: { views: sql`${analyticsDaily.views} + 1`, visitors: sql`${analyticsDaily.visitors} + ${isNew ? 1 : 0}` }
+      });
+    }
+    if (referrer) {
+      const [{ hosts, same }] = await tx.select({
+        hosts: sql`count(*)::int`,
+        same: sql`(count(*) filter (where ${analyticsReferrers.host} = ${referrer}))::int`
+      }).from(analyticsReferrers).where(and(eq(analyticsReferrers.site, site), eq(analyticsReferrers.day, day), ne(analyticsReferrers.host, OTHER)));
+      const host = same || hosts < MAX_REFERRERS_PER_DAY ? referrer : OTHER;
+      await tx.insert(analyticsReferrers).values({ site, day, host, views: 1 }).onConflictDoUpdate({ target: [analyticsReferrers.site, analyticsReferrers.day, analyticsReferrers.host], set: { views: sql`${analyticsReferrers.views} + 1` } });
+    }
+    if (hit.device) await countBreakdown(tx, site, day, "device", hit.device);
+    if (country) await countBreakdown(tx, site, day, "country", country);
+    if (page || preferred) await countBreakdown(tx, site, day, "language", `${page}>${preferred}`);
+    if (from) {
+      const [{ pairs, same }] = await tx.select({
+        pairs: sql`count(*)::int`,
+        same: sql`(count(*) filter (where ${analyticsPaths.from} = ${from} and ${analyticsPaths.to} = ${counted}))::int`
+      }).from(analyticsPaths).where(and(eq(analyticsPaths.site, site), eq(analyticsPaths.day, day), ne(analyticsPaths.from, OTHER)));
+      const pair = same || pairs < MAX_PAGE_PAIRS_PER_DAY ? { from, to: counted } : { from: OTHER, to: OTHER };
+      await tx.insert(analyticsPaths).values({ site, day, ...pair, views: 1 }).onConflictDoUpdate({ target: [analyticsPaths.site, analyticsPaths.day, analyticsPaths.from, analyticsPaths.to], set: { views: sql`${analyticsPaths.views} + 1` } });
+    }
+    if (campaign) {
+      const [{ campaigns, same }] = await tx.select({
+        campaigns: sql`count(*)::int`,
+        same: sql`(count(*) filter (where ${analyticsCampaigns.source} = ${campaign.source} and ${analyticsCampaigns.medium} = ${campaign.medium} and ${analyticsCampaigns.campaign} = ${campaign.campaign}))::int`
+      }).from(analyticsCampaigns).where(and(eq(analyticsCampaigns.site, site), eq(analyticsCampaigns.day, day), ne(analyticsCampaigns.source, OTHER)));
+      const counted2 = same || campaigns < MAX_CAMPAIGNS_PER_DAY ? campaign : { source: OTHER, medium: "", campaign: "" };
+      await tx.insert(analyticsCampaigns).values({ site, day, ...counted2, views: 1 }).onConflictDoUpdate({
+        target: [analyticsCampaigns.site, analyticsCampaigns.day, analyticsCampaigns.source, analyticsCampaigns.medium, analyticsCampaigns.campaign],
+        set: { views: sql`${analyticsCampaigns.views} + 1` }
+      });
+    }
+    if (site) await tx.update(analyticsSites).set({ lastHitAt: now }).where(eq(analyticsSites.id, site));
+  });
+}
+async function recordEvent(ctx, input, client, now = /* @__PURE__ */ new Date()) {
+  const event = parseInput(AnalyticsEvent, input);
+  const [defined] = await ctx.db.select({ name: analyticsGoals.name }).from(analyticsGoals).where(eq(analyticsGoals.name, event.goal));
+  if (!defined) throw notFound("Unknown goal");
+  if (isBot(client.userAgent)) return;
+  const source = await sourceOf(ctx, event, client.origin);
+  if (!source || source.missing) return;
+  const { site, path: path2, settings } = source;
+  const day = localParts(now, settings.timeZone).date;
+  await ctx.db.transaction(async (tx) => {
+    if (site) {
+      const [still] = await tx.select({ id: analyticsSites.id }).from(analyticsSites).where(eq(analyticsSites.id, site)).for("key share");
+      if (!still) return;
+    }
+    const [goal] = await tx.select({ name: analyticsGoals.name }).from(analyticsGoals).where(eq(analyticsGoals.name, event.goal)).for("key share");
+    if (!goal) return;
+    const [{ pairs, known }] = await tx.select({
+      pairs: sql`count(*)::int`,
+      known: sql`(count(*) filter (where ${analyticsGoalsDaily.goal} = ${event.goal} and ${analyticsGoalsDaily.path} = ${path2}))::int`
+    }).from(analyticsGoalsDaily).where(and(eq(analyticsGoalsDaily.site, site), eq(analyticsGoalsDaily.day, day), ne(analyticsGoalsDaily.path, OTHER)));
+    const counted = known || pairs < MAX_GOAL_PAGES_PER_DAY ? path2 : OTHER;
+    await tx.insert(analyticsGoalsDaily).values({ site, day, goal: event.goal, path: counted, count: 1 }).onConflictDoUpdate({
+      target: [analyticsGoalsDaily.site, analyticsGoalsDaily.day, analyticsGoalsDaily.goal, analyticsGoalsDaily.path],
+      set: { count: sql`${analyticsGoalsDaily.count} + 1` }
+    });
+  });
+}
+async function getAnalytics(ctx, query, now = /* @__PURE__ */ new Date()) {
+  assertCan(ctx.actor, "content.read");
+  const { days, registered, site, from } = await periodOf(ctx, parseInput(AnalyticsQuery, query), now);
+  const inPeriod = and(eq(analyticsDaily.site, site), gte(analyticsDaily.day, from));
+  const inGoalPeriod = and(eq(analyticsGoalsDaily.site, site), gte(analyticsGoalsDaily.day, from));
+  const ranked = ctx.db.select({
+    goal: analyticsGoalsDaily.goal,
+    path: analyticsGoalsDaily.path,
+    count: sql`sum(${analyticsGoalsDaily.count})::int`.as("count"),
+    rank: sql`row_number() over (partition by ${analyticsGoalsDaily.goal} order by sum(${analyticsGoalsDaily.count}) desc, ${analyticsGoalsDaily.path})`.as("rank")
+  }).from(analyticsGoalsDaily).where(inGoalPeriod).groupBy(analyticsGoalsDaily.goal, analyticsGoalsDaily.path).as("ranked");
+  const breakdown = (kind) => ctx.db.select({ value: analyticsBreakdowns.value, views: sql`sum(${analyticsBreakdowns.views})::int` }).from(analyticsBreakdowns).where(and(eq(analyticsBreakdowns.site, site), eq(analyticsBreakdowns.kind, kind), gte(analyticsBreakdowns.day, from))).groupBy(analyticsBreakdowns.value).orderBy(desc(sql`sum(${analyticsBreakdowns.views})`), asc(analyticsBreakdowns.value)).limit(20);
+  const [totals, pages, referrers, campaigns, paths, devices, countries, languages, missing, goals, goalDays, goalPages] = await Promise.all([
+    ctx.db.select({ day: analyticsDaily.day, views: analyticsDaily.views, visitors: analyticsDaily.visitors }).from(analyticsDaily).where(and(inPeriod, eq(analyticsDaily.path, ""))),
+    ctx.db.select({
+      path: analyticsDaily.path,
+      views: sql`sum(${analyticsDaily.views})::int`,
+      visitors: sql`sum(${analyticsDaily.visitors})::int`
+    }).from(analyticsDaily).where(and(inPeriod, ne(analyticsDaily.path, ""))).groupBy(analyticsDaily.path).orderBy(desc(sql`sum(${analyticsDaily.views})`)).limit(20),
+    ctx.db.select({ host: analyticsReferrers.host, views: sql`sum(${analyticsReferrers.views})::int` }).from(analyticsReferrers).where(and(eq(analyticsReferrers.site, site), gte(analyticsReferrers.day, from))).groupBy(analyticsReferrers.host).orderBy(desc(sql`sum(${analyticsReferrers.views})`)).limit(10),
+    ctx.db.select({
+      source: analyticsCampaigns.source,
+      medium: analyticsCampaigns.medium,
+      campaign: analyticsCampaigns.campaign,
+      views: sql`sum(${analyticsCampaigns.views})::int`
+    }).from(analyticsCampaigns).where(and(eq(analyticsCampaigns.site, site), gte(analyticsCampaigns.day, from))).groupBy(analyticsCampaigns.source, analyticsCampaigns.medium, analyticsCampaigns.campaign).orderBy(desc(sql`sum(${analyticsCampaigns.views})`), asc(analyticsCampaigns.source), asc(analyticsCampaigns.medium), asc(analyticsCampaigns.campaign)).limit(20),
+    ctx.db.select({ from: analyticsPaths.from, to: analyticsPaths.to, views: sql`sum(${analyticsPaths.views})::int` }).from(analyticsPaths).where(and(eq(analyticsPaths.site, site), gte(analyticsPaths.day, from))).groupBy(analyticsPaths.from, analyticsPaths.to).orderBy(desc(sql`sum(${analyticsPaths.views})`), asc(analyticsPaths.from), asc(analyticsPaths.to)).limit(20),
+    breakdown("device"),
+    breakdown("country"),
+    breakdown("language"),
+    breakdown("not-found"),
+    ctx.db.select({ name: analyticsGoals.name }).from(analyticsGoals).orderBy(asc(analyticsGoals.name)),
+    ctx.db.select({ goal: analyticsGoalsDaily.goal, day: analyticsGoalsDaily.day, count: sql`sum(${analyticsGoalsDaily.count})::int` }).from(analyticsGoalsDaily).where(inGoalPeriod).groupBy(analyticsGoalsDaily.goal, analyticsGoalsDaily.day),
+    ctx.db.select({ goal: ranked.goal, path: ranked.path, count: ranked.count }).from(ranked).where(lte(ranked.rank, 10)).orderBy(asc(ranked.rank))
+  ]);
+  const byDay = new Map(totals.map((row2) => [row2.day, row2]));
+  const daily = Array.from({ length: days }, (_, index2) => {
+    const day = addDays(from, index2);
+    const row2 = byDay.get(day);
+    return { day, views: row2?.views ?? 0, visitors: row2?.visitors ?? 0 };
+  });
+  return {
+    site: registered ? { id: registered.id, name: registered.name } : null,
+    days,
+    // Visitors per day add up: someone who came on two days counts twice (they are not recognised across days).
+    totals: { views: daily.reduce((sum, row2) => sum + row2.views, 0), visitors: daily.reduce((sum, row2) => sum + row2.visitors, 0) },
+    daily,
+    pages,
+    referrers,
+    campaigns,
+    paths,
+    devices: devices.map(({ value, views }) => ({ device: value, views })),
+    countries: countries.map(({ value, views }) => ({ country: value, views })),
+    countryData: ipCountriesMonth(),
+    languages: languages.map(({ value, views }) => {
+      const [page = "", preferred = ""] = value === OTHER ? [OTHER, OTHER] : value.split(">");
+      return { page, preferred, views };
+    }),
+    notFound: missing.map(({ value, views }) => ({ path: value, views })),
+    // A deleted goal's counts go with it, so the defined goals are all there is.
+    goals: goals.map(({ name: name2 }) => {
+      const perDay = new Map(goalDays.filter((row2) => row2.goal === name2).map((row2) => [row2.day, row2.count]));
+      const goalDaily = daily.map((row2) => perDay.get(row2.day) ?? 0);
+      return {
+        name: name2,
+        count: goalDaily.reduce((sum, value) => sum + value, 0),
+        daily: goalDaily,
+        pages: goalPages.filter((row2) => row2.goal === name2).map(({ path: path2, count: count2 }) => ({ path: path2, count: count2 }))
+      };
+    })
+  };
+}
+async function periodOf(ctx, { days, site: siteId }, now) {
+  const [registered] = siteId ? await ctx.db.select().from(analyticsSites).where(eq(analyticsSites.id, siteId)) : [];
+  if (siteId && !registered) throw notFound("Site not found");
+  const today = localParts(now, (await readSiteSettings(ctx.db)).timeZone).date;
+  return { days, registered, site: registered?.id ?? "", from: addDays(today, -(days - 1)) };
+}
+async function getPagePaths(ctx, query, now = /* @__PURE__ */ new Date()) {
+  assertCan(ctx.actor, "content.read");
+  const input = parseInput(PagePathsQuery, query);
+  const { site, from } = await periodOf(ctx, input, now);
+  const page = (sent) => sent === void 0 ? void 0 : pagePath(sent, false) ?? sent;
+  const [fromPage, toPage] = [page(input.from), page(input.to)];
+  return ctx.db.select({ from: analyticsPaths.from, to: analyticsPaths.to, views: sql`sum(${analyticsPaths.views})::int` }).from(analyticsPaths).where(and(eq(analyticsPaths.site, site), gte(analyticsPaths.day, from), fromPage ? eq(analyticsPaths.from, fromPage) : void 0, toPage ? eq(analyticsPaths.to, toPage) : void 0)).groupBy(analyticsPaths.from, analyticsPaths.to).orderBy(desc(sql`sum(${analyticsPaths.views})`), asc(analyticsPaths.from), asc(analyticsPaths.to)).limit(50);
+}
+function siteOf(ctx, row2) {
+  const script = accountApiUrl(ctx, "analytics", "script.js") ?? "/api/v1/account/analytics/script.js";
+  return {
+    id: row2.id,
+    name: row2.name,
+    origin: row2.origin,
+    key: row2.key,
+    snippet: `<script defer src="${script}" data-site="${row2.key}"></script>`,
+    createdAt: row2.createdAt.toISOString(),
+    lastHitAt: row2.lastHitAt?.toISOString() ?? null
+  };
+}
+async function listAnalyticsSites(ctx) {
+  assertCan(ctx.actor, "content.read");
+  const rows = await ctx.db.select().from(analyticsSites).orderBy(asc(analyticsSites.name));
+  return rows.map((row2) => siteOf(ctx, row2));
+}
+async function createAnalyticsSite(ctx, input) {
+  assertCan(ctx.actor, "settings.update");
+  const { name: name2, address } = parseInput(CreateAnalyticsSiteInput, input);
+  const origin = new URL(address).origin;
+  const [taken] = await ctx.db.select({ id: analyticsSites.id }).from(analyticsSites).where(eq(analyticsSites.origin, origin));
+  if (taken) throw conflict("This site is counted already");
+  const row2 = await ctx.db.transaction(async (tx) => {
+    const [created] = await tx.insert(analyticsSites).values({ name: name2, origin, key: `site_${randomBytes(12).toString("base64url")}`, createdBy: teamMemberIdOf(ctx) }).returning();
+    await recordAudit(tx, ctx, { action: "settings.update", targetType: "analytics_site", targetId: created.id, summary: `Started counting page views of ${name2} (${origin})` });
+    return created;
+  });
+  return siteOf(ctx, row2);
+}
+async function deleteAnalyticsSite(ctx, id3) {
+  assertCan(ctx.actor, "settings.update");
+  if (!z2.uuid().safeParse(id3).success) throw notFound("Site not found");
+  await ctx.db.transaction(async (tx) => {
+    const [deleted] = await tx.delete(analyticsSites).where(eq(analyticsSites.id, id3)).returning();
+    if (!deleted) throw notFound("Site not found");
+    for (const table of [analyticsDaily, analyticsSeen, analyticsReferrers, analyticsCampaigns, analyticsPaths, analyticsBreakdowns, analyticsGoalsDaily]) await tx.delete(table).where(eq(table.site, id3));
+    await recordAudit(tx, ctx, { action: "settings.update", targetType: "analytics_site", targetId: id3, summary: `Stopped counting page views of ${deleted.name} and deleted its counts` });
+  });
+}
+async function createAnalyticsGoal(ctx, input) {
+  assertCan(ctx.actor, "settings.update");
+  const { name: name2 } = parseInput(CreateAnalyticsGoalInput, input);
+  const [{ total }] = await ctx.db.select({ total: count() }).from(analyticsGoals);
+  if (total >= MAX_GOALS) throw validation("At most 50 goals");
+  await ctx.db.transaction(async (tx) => {
+    const [created] = await tx.insert(analyticsGoals).values({ name: name2, createdBy: teamMemberIdOf(ctx) }).onConflictDoNothing().returning();
+    if (!created) throw conflict("This goal is counted already");
+    await recordAudit(tx, ctx, { action: "settings.update", targetType: "analytics_goal", targetId: name2, summary: `Started counting the goal ${name2}` });
+  });
+  return { name: name2 };
+}
+async function deleteAnalyticsGoal(ctx, name2) {
+  assertCan(ctx.actor, "settings.update");
+  await ctx.db.transaction(async (tx) => {
+    const [deleted] = await tx.delete(analyticsGoals).where(eq(analyticsGoals.name, name2)).returning();
+    if (!deleted) throw notFound("Goal not found");
+    await tx.delete(analyticsGoalsDaily).where(eq(analyticsGoalsDaily.goal, name2));
+    await recordAudit(tx, ctx, { action: "settings.update", targetType: "analytics_goal", targetId: name2, summary: `Stopped counting the goal ${name2} and deleted its counts` });
+  });
+}
+
+// server/script.ts
+var SCRIPT = `(() => {
+  const script = document.currentScript
+  if (!script || navigator.doNotTrack === '1' || navigator.globalPrivacyControl) return
+  const site = script.dataset.site
+  // Without its key (missing or empty) a view would land on SHADE's own site: this script is for other sites only.
+  if (!site) return
+  const api = new URL(script.src).origin
+  const beacon = (route, data) => {
+    const body = JSON.stringify(Object.assign(data, { site }))
+    navigator.sendBeacon && navigator.sendBeacon(api + '/api/v1/account/analytics/' + route, new Blob([body], { type: 'text/plain' }))
+  }
+  // The page before: the one that linked here, then, in a single-page app, the previous address (page paths, AN4).
+  let referrer = document.referrer
+  // With the address's campaign parameters, when it has them (AN3); nothing else of the query is sent.
+  const send = () => {
+    const query = new URLSearchParams(location.search)
+    const utm = { source: query.get('utm_source') || undefined, medium: query.get('utm_medium') || undefined, campaign: query.get('utm_campaign') || undefined }
+    // The device's class and the page's language (AN5): only the class and the code are sent.
+    const device = matchMedia('(pointer: coarse)').matches ? (Math.min(screen.width, screen.height) < 600 ? 'phone' : 'tablet') : 'desktop'
+    beacon('hit', { path: location.pathname, referrer: referrer || undefined, utm: utm.source || utm.medium || utm.campaign ? utm : undefined, device, language: document.documentElement.lang || undefined })
+  }
+  send()
+  // A click on an element with \`data-goal\`, or inside one, counts that goal on this page; a middle click too.
+  const count = event => {
+    if (event.type === 'auxclick' && event.button !== 1) return
+    const target = event.target instanceof Element ? event.target.closest('[data-goal]') : null
+    if (target) beacon('event', { goal: target.getAttribute('data-goal'), path: location.pathname })
+  }
+  addEventListener('click', count, true)
+  addEventListener('auxclick', count, true)
+  // Sites that change pages without loading them (single-page apps) count each new address too.
+  let last = location.pathname
+  const check = () => { if (location.pathname !== last) { referrer = location.origin + last; last = location.pathname; send() } }
+  for (const name of ['pushState', 'replaceState']) {
+    const original = history[name]
+    history[name] = function (...args) { const result = original.apply(this, args); check(); return result }
+  }
+  addEventListener('popstate', check)
+})()
+`;
+
+// server/routes.ts
+var noContent = () => new Response(null, { status: 204 });
+var routes = [
+  {
+    // A page view. Sent with sendBeacon as text, so no CORS preflight. Answers 204 whatever the body (a malformed one
+    // is ignored, not an error); 429 only when rate-limited. Another site's hits count only from its own origin.
+    method: "POST",
+    path: "/hit",
+    auth: "public",
+    rateLimit: { limit: 120, windowMs: 6e4, key: "ip" },
+    handler: async (ctx, request) => {
+      const parsed = AnalyticsHit.safeParse(request.body);
+      if (parsed.success) {
+        await recordHit(ctx, parsed.data, { ip: request.ip, userAgent: request.headers["user-agent"] ?? null, origin: request.headers.origin ?? null, acceptLanguage: request.headers["accept-language"] ?? null });
+      }
+      return noContent();
+    }
+  },
+  {
+    // A goal reached on a page (AN1), sent like a page view (a beacon as text, no preflight) and rate-limited like it.
+    // Unlike a page view it says when it is refused, so a site's mistakes show up: 400 for a malformed body, 404 for a
+    // goal the admin has not defined. 204 otherwise, counted or not (bots, another origin, a path the site lacks).
+    method: "POST",
+    path: "/event",
+    auth: "public",
+    rateLimit: { limit: 120, windowMs: 6e4, key: "ip" },
+    handler: async (ctx, request) => {
+      await recordEvent(ctx, parseInput2(AnalyticsEvent, request.body), { userAgent: request.headers["user-agent"] ?? null, origin: request.headers.origin ?? null });
+      return noContent();
+    }
+  },
+  {
+    // The script other sites include (decision 0017), loadable from their pages, and kept by browsers for an hour: SHADE
+    // sets Cache-Control from `cache` (decision 0013 point 18).
+    method: "GET",
+    path: "/script.js",
+    auth: "public",
+    crossOrigin: true,
+    rateLimit: { limit: 600, windowMs: 6e4, key: "ip" },
+    cache: { maxAgeSeconds: 3600 },
+    handler: async () => new Response(SCRIPT, { headers: { "content-type": "text/javascript; charset=utf-8" } })
+  },
+  {
+    method: "GET",
+    path: "/report",
+    handler: (ctx, request) => getAnalytics(ctx, parseInput2(AnalyticsQuery, request.query))
+  },
+  {
+    method: "GET",
+    path: "/sites",
+    handler: (ctx) => listAnalyticsSites(ctx)
+  },
+  {
+    method: "POST",
+    path: "/sites",
+    handler: (ctx, request) => createAnalyticsSite(ctx, parseInput2(CreateAnalyticsSiteInput, request.body))
+  },
+  {
+    method: "DELETE",
+    path: "/sites/:id",
+    handler: async (ctx, request) => {
+      await deleteAnalyticsSite(ctx, request.params.id ?? "");
+      return noContent();
+    }
+  },
+  {
+    method: "POST",
+    path: "/goals",
+    handler: (ctx, request) => createAnalyticsGoal(ctx, parseInput2(CreateAnalyticsGoalInput, request.body))
+  },
+  {
+    method: "DELETE",
+    path: "/goals/:name",
+    handler: async (ctx, request) => {
+      await deleteAnalyticsGoal(ctx, request.params.name ?? "");
+      return noContent();
+    }
+  }
+];
+
+// server/mcp.ts
+import { defineMcpTool } from "@shadestack/module-sdk/server";
+import * as z3 from "zod";
+var Period = {
+  days: z3.union([z3.literal(7), z3.literal(30), z3.literal(90)]).default(30).describe("How many days back, today included: 7, 30 or 90"),
+  site: z3.uuid().optional().describe("A registered other site's id (from analytics_summary's sites); this website when left out")
+};
+function tool(spec) {
+  return defineMcpTool({ ...spec, action: "analytics.read", readOnly: true });
+}
+var analyticsTools = [
+  tool({
+    name: "analytics_summary",
+    description: "The website's visits over the last 7, 30 or 90 days, counted without cookies: page views and visitors (in total and per day; visitors are counted per day and added up), the most viewed pages, the sites and campaigns visitors came from, devices, countries, languages (the page's and the visitor's preferred one) and pages not found. Also lists the other sites counted, by id, for the site input. Counts only; there is nothing about individual visitors. Goals are in analytics_goals, the way from page to page in analytics_paths.",
+    input: z3.object(Period),
+    handler: async (ctx, input) => {
+      const [report, sites] = await Promise.all([getAnalytics(ctx, input), listAnalyticsSites(ctx)]);
+      const { goals: _goals, paths: _paths, ...summary } = report;
+      return { ...summary, pages: summary.pages.slice(0, 10), sites: sites.map(({ id: id3, name: name2, origin }) => ({ id: id3, name: name2, origin })) };
+    }
+  }),
+  tool({
+    name: "analytics_goals",
+    description: "How often each goal the admin defined (a button or link clicked, a form sent) was reached over the last 7, 30 or 90 days: its total, its count per day (aligned with days, oldest first) and its 10 most frequent pages. Goals count times, not visitors.",
+    input: z3.object(Period),
+    handler: async (ctx, input) => {
+      const report = await getAnalytics(ctx, input);
+      return { days: report.days, from: report.daily[0]?.day, goals: report.goals };
+    }
+  }),
+  tool({
+    name: "analytics_paths",
+    description: "Which page visitors opened next from another page of the same site, over the last 7, 30 or 90 days: pairs of from and to with their views, most viewed first, at most 50. Give to (such as /contact) for the pages that lead there, or from for where a page leads. Each view is counted alone, so this shows pairs, not whole routes through the site.",
+    input: z3.object({
+      ...Period,
+      from: z3.string().max(500).optional().describe("Only pairs starting at this path"),
+      to: z3.string().max(500).optional().describe("Only pairs ending at this path")
+    }),
+    handler: async (ctx, input) => ({ pairs: await getPagePaths(ctx, input) })
+  })
+];
+
+// ../../frontend/packages/expressions/src/names.ts
+var IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+var FORBIDDEN_NAMES = /* @__PURE__ */ new Set([...Object.getOwnPropertyNames(Object.prototype), "prototype"]);
+var KEYWORDS = /* @__PURE__ */ new Set(["true", "false", "null"]);
+var JS_RESERVED = /* @__PURE__ */ new Set([
+  "arguments",
+  "await",
+  "break",
+  "case",
+  "catch",
+  "class",
+  "const",
+  "continue",
+  "debugger",
+  "default",
+  "delete",
+  "do",
+  "else",
+  "enum",
+  "eval",
+  "export",
+  "extends",
+  "false",
+  "finally",
+  "for",
+  "function",
+  "if",
+  "implements",
+  "import",
+  "in",
+  "instanceof",
+  "interface",
+  "let",
+  "new",
+  "null",
+  "package",
+  "private",
+  "protected",
+  "public",
+  "return",
+  "static",
+  "super",
+  "switch",
+  "this",
+  "throw",
+  "true",
+  "try",
+  "typeof",
+  "undefined",
+  "var",
+  "void",
+  "while",
+  "with",
+  "yield",
+  "globalThis",
+  "window",
+  "self",
+  "document",
+  "Function",
+  "Object",
+  "Reflect",
+  "Proxy",
+  "NaN",
+  "Infinity"
+]);
+function nameProblem(name2, what) {
+  if (typeof name2 !== "string" || !IDENTIFIER.test(name2)) return `A ${what} name is a letter or _, then letters, digits or _ (at most 64)`;
+  if (FORBIDDEN_NAMES.has(name2)) return `${name2} is reserved: it would reach an object's prototype`;
+  if (what === "root" && KEYWORDS.has(name2)) return `${name2} is a word of the formula language, not a name`;
+  return null;
+}
+
+// ../../frontend/packages/expressions/src/ast.ts
+var UNARY_OPERATORS = ["!", "-"];
+var BINARY_OPERATORS = ["==", "!=", "<", "<=", ">", ">=", "&&", "||", "??", "+", "-", "*", "/", "%"];
+var LIMITS = {
+  /** The most nodes in one expression. */
+  nodes: 256,
+  /** The deepest a node may be (0 = the top). */
+  depth: 32,
+  /** The most characters of a formula in the `fx` bar. */
+  formula: 2e3,
+  /** The most characters of one text literal. */
+  text: 1e3,
+  /** The most fields one path or member reads. */
+  keys: 8,
+  /** The most arguments one call takes. */
+  args: 8,
+  /** The most characters a text an expression computes may have (joins and concatenations included). */
+  result: 1e5
+};
+var MAX_JSON_DEPTH = LIMITS.depth * 2 + 4;
+var MAX_JSON_VALUES = LIMITS.nodes * (LIMITS.keys + 4);
+var KEYS = {
+  literal: ["type", "value"],
+  path: ["type", "root", "keys"],
+  member: ["type", "object", "keys"],
+  unary: ["type", "operator", "operand"],
+  binary: ["type", "operator", "left", "right"],
+  conditional: ["type", "test", "then", "else"],
+  call: ["type", "name", "args"]
+};
+var isPlainObject = (value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
+var join = (path2, key) => path2 ? `${path2}.${key}` : String(key);
+function readExpression(input) {
+  const issues = [];
+  const issue = (code, path2, message) => {
+    issues.push({ code, path: path2, message });
+  };
+  const stack2 = [{ value: input, path: "", depth: 0 }];
+  let count2 = 0;
+  while (stack2.length) {
+    const { value, path: path2, depth } = stack2.pop();
+    if (++count2 > LIMITS.nodes) return { ok: false, issues: [{ code: "too-large", path: "", message: `An expression may have at most ${LIMITS.nodes} parts` }] };
+    if (depth > LIMITS.depth) return { ok: false, issues: [{ code: "too-large", path: path2, message: `An expression may be nested at most ${LIMITS.depth} levels deep` }] };
+    const read = readShape(value, path2, issue);
+    if (!read) continue;
+    const parts = READ_PART[read.type](read.node, path2, issue);
+    for (let index2 = parts.length - 1; index2 >= 0; index2--) stack2.push({ ...parts[index2], depth: depth + 1 });
+  }
+  return issues.length ? { ok: false, issues } : { ok: true, expression: input };
+}
+var part = (node, path2, key) => ({ value: node[key], path: join(path2, key) });
+function readShape(value, path2, issue) {
+  if (!isPlainObject(value)) {
+    issue("structure", path2, "An expression part is an object with a type");
+    return null;
+  }
+  const type = value.type;
+  if (typeof type !== "string" || !Object.hasOwn(KEYS, type)) {
+    issue("structure", join(path2, "type"), `Unknown expression part ${JSON.stringify(type)?.slice(0, 40)}`);
+    return null;
+  }
+  const allowed = KEYS[type];
+  const keys = Object.keys(value);
+  const extra = keys.find((key) => !allowed.includes(key));
+  const missing = allowed.find((key) => !Object.hasOwn(value, key));
+  if (extra !== void 0 || Object.hasOwn(value, "__proto__")) {
+    issue("structure", join(path2, extra ?? "__proto__"), `A ${type} has no ${extra ?? "__proto__"}`);
+    return null;
+  }
+  if (missing !== void 0) {
+    issue("structure", join(path2, missing), `A ${type} needs its ${missing}`);
+    return null;
+  }
+  return { type, node: value };
+}
+function readKeys(list2, needOne, path2, issue) {
+  if (!Array.isArray(list2) || list2.length > LIMITS.keys || needOne && !list2.length) {
+    issue(list2 && Array.isArray(list2) && list2.length > LIMITS.keys ? "too-large" : "structure", join(path2, "keys"), `Read ${needOne ? "1" : "0"} to ${LIMITS.keys} fields`);
+    return;
+  }
+  list2.forEach((key, index2) => {
+    const problem = nameProblem(key, "field");
+    if (problem) issue("structure", join(join(path2, "keys"), index2), problem);
+  });
+}
+function readLiteral(node, path2, issue) {
+  const literal6 = node.value;
+  if (typeof literal6 === "string") {
+    if (literal6.length > LIMITS.text) issue("too-large", join(path2, "value"), `A text in an expression has at most ${LIMITS.text} characters`);
+  } else if (typeof literal6 === "number") {
+    if (!Number.isFinite(literal6)) issue("structure", join(path2, "value"), "A number must be finite");
+    else if (Object.is(literal6, -0)) issue("structure", join(path2, "value"), "Write 0, not -0");
+  } else if (literal6 !== null && typeof literal6 !== "boolean") {
+    issue("structure", join(path2, "value"), "A literal is a text, a number, true, false or null");
+  }
+  return [];
+}
+function readPath(node, path2, issue) {
+  const problem = nameProblem(node.root, "root");
+  if (problem) issue("structure", join(path2, "root"), problem);
+  readKeys(node.keys, false, path2, issue);
+  return [];
+}
+function readMember(node, path2, issue) {
+  readKeys(node.keys, true, path2, issue);
+  const object3 = node.object;
+  const objectType = isPlainObject(object3) ? object3.type : void 0;
+  if (objectType === "path" || objectType === "member" || objectType === "literal") {
+    issue("structure", join(path2, "object"), "Fields of a name are read with a path; a member reads from a call, a ternary or an operator");
+  }
+  return [part(node, path2, "object")];
+}
+function readUnary(node, path2, issue) {
+  if (!UNARY_OPERATORS.includes(node.operator)) issue("structure", join(path2, "operator"), `Unknown operator ${String(node.operator).slice(0, 8)}`);
+  const operand = node.operand;
+  if (node.operator === "-" && isPlainObject(operand) && operand.type === "literal" && typeof operand.value === "number") {
+    issue("structure", join(path2, "operand"), "A negative number is a literal of its own");
+  }
+  return [part(node, path2, "operand")];
+}
+function readBinary(node, path2, issue) {
+  if (!BINARY_OPERATORS.includes(node.operator)) issue("structure", join(path2, "operator"), `Unknown operator ${String(node.operator).slice(0, 8)}`);
+  return [part(node, path2, "left"), part(node, path2, "right")];
+}
+function readConditional(node, path2) {
+  return [part(node, path2, "test"), part(node, path2, "then"), part(node, path2, "else")];
+}
+function readCall(node, path2, issue) {
+  const problem = nameProblem(node.name, "function");
+  if (problem) issue("structure", join(path2, "name"), problem);
+  const args = node.args;
+  if (!Array.isArray(args) || args.length > LIMITS.args) {
+    issue(Array.isArray(args) ? "too-large" : "structure", join(path2, "args"), `A call takes 0 to ${LIMITS.args} arguments`);
+    return [];
+  }
+  return args.map((value, index2) => ({ value, path: join(join(path2, "args"), index2) }));
+}
+var READ_PART = {
+  literal: readLiteral,
+  path: readPath,
+  member: readMember,
+  unary: readUnary,
+  binary: readBinary,
+  conditional: readConditional,
+  call: readCall
+};
+function childrenOf(node) {
+  switch (node.type) {
+    case "literal":
+    case "path":
+      return [];
+    case "member":
+      return [["object", node.object]];
+    case "unary":
+      return [["operand", node.operand]];
+    case "binary":
+      return [["left", node.left], ["right", node.right]];
+    case "conditional":
+      return [["test", node.test], ["then", node.then], ["else", node.else]];
+    case "call":
+      return node.args.map((arg, index2) => [`args.${index2}`, arg]);
+  }
+}
+
+// ../../frontend/packages/expressions/src/types.ts
+var t = {
+  text: { kind: "text" },
+  number: { kind: "number" },
+  boolean: { kind: "boolean" },
+  date: { kind: "date" },
+  money: { kind: "money" },
+  url: { kind: "url" },
+  richtext: { kind: "richtext" },
+  link: { kind: "link" },
+  image: { kind: "image" },
+  null: { kind: "null" },
+  list: (item) => ({ kind: "list", item }),
+  object: (fields) => ({ kind: "object", fields }),
+  source: (item) => ({ kind: "source", item }),
+  optional: (type) => optional(type)
+};
+function optional(type) {
+  return type.kind === "optional" || type.kind === "null" ? type : { kind: "optional", type };
+}
+var required = (type) => type.kind === "optional" ? type.type : type;
+var mayBeEmpty = (type) => type.kind === "optional" || type.kind === "null";
+var textual = (kind) => kind === "text" || kind === "url";
+function sameType(a, b) {
+  if (a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case "list":
+    case "source":
+      return sameType(a.item, b.item);
+    case "optional":
+      return sameType(a.type, b.type);
+    case "object": {
+      const other = b.fields;
+      const keys = Object.keys(a.fields);
+      return keys.length === Object.keys(other).length && keys.every((key) => Object.hasOwn(other, key) && sameType(a.fields[key], other[key]));
+    }
+    default:
+      return true;
+  }
+}
+function unify(a, b) {
+  if (a.kind === "null") return optional(b);
+  if (b.kind === "null") return optional(a);
+  if (a.kind === "optional" || b.kind === "optional") {
+    const inner = unify(required(a), required(b));
+    return inner && optional(inner);
+  }
+  if (sameType(a, b)) return a;
+  if (textual(a.kind) && textual(b.kind)) return t.text;
+  if (a.kind === "list" && b.kind === "list") {
+    const item = unify(a.item, b.item);
+    return item && t.list(item);
+  }
+  return null;
+}
+var ARTICLE = {
+  text: "text",
+  number: "a number",
+  boolean: "on/off (true or false)",
+  date: "a date",
+  money: "an amount of money",
+  url: "a URL",
+  richtext: "rich text",
+  link: "a link",
+  image: "an image",
+  null: "nothing (null)",
+  list: "a list",
+  object: "a record",
+  source: "a data source"
+};
+function describeType(type) {
+  switch (type.kind) {
+    case "optional":
+      return `${describeType(type.type)} or nothing`;
+    case "list":
+      return `a list of ${plural(type.item)}`;
+    case "source":
+      return `a data source of ${plural(type.item)}`;
+    case "object": {
+      const keys = Object.keys(type.fields);
+      return keys.length ? `a record (${keys.slice(0, 4).join(", ")}${keys.length > 4 ? ", \u2026" : ""})` : "a record without fields";
+    }
+    default:
+      return ARTICLE[type.kind];
+  }
+}
+function plural(type) {
+  switch (type.kind) {
+    case "text":
+      return "text";
+    case "number":
+      return "numbers";
+    case "boolean":
+      return "on/off values";
+    case "object":
+      return "records";
+    default:
+      return describeType(type).replace(/^an? /, "");
+  }
+}
+function fits(actual, expected) {
+  if (actual.kind === "null") return !!expected.empty;
+  if (actual.kind === "optional") return !!expected.empty && fits(actual.type, expected);
+  return expected.kinds.includes(actual.kind);
+}
+
+// ../../frontend/packages/expressions/src/errors.ts
+var ExpressionError = class _ExpressionError extends Error {
+  name = "ExpressionError";
+  code;
+  path;
+  constructor(code, message, path2 = "") {
+    super(message);
+    this.code = code;
+    this.path = path2;
+  }
+  /** The same error, pointing at `path` unless it already points deeper. */
+  at(path2) {
+    if (this.path) return this;
+    return new _ExpressionError(this.code, this.message, path2);
+  }
+};
+
+// ../../frontend/packages/expressions/src/dates.ts
+var ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+var ISO_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(?:Z|([+-])(\d{2}):(\d{2}))?$/;
+var daysIn = (year, month) => [31, year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+function utc(year, month, day) {
+  if (month < 1 || month > 12 || day < 1 || day > daysIn(year, month)) return null;
+  const date2 = /* @__PURE__ */ new Date(0);
+  date2.setUTCFullYear(year, month - 1, day);
+  return date2.getTime();
+}
+function readDay(text4) {
+  const match = ISO_DATE.exec(text4);
+  return match ? utc(Number(match[1]), Number(match[2]), Number(match[3])) : null;
+}
+function readMoment(text4) {
+  const match = ISO_DATE_TIME.exec(text4);
+  if (!match) return null;
+  const [, year, month, day, hour, minute, second = "0", fraction = "", sign, offsetHours = "0", offsetMinutes = "0"] = match;
+  const midnight = utc(Number(year), Number(month), Number(day));
+  if (midnight === null || Number(hour) > 23 || Number(minute) > 59 || Number(second) > 59 || Number(offsetHours) > 23 || Number(offsetMinutes) > 59) return null;
+  const offset = sign ? (sign === "+" ? 1 : -1) * (Number(offsetHours) * 60 + Number(offsetMinutes)) : 0;
+  const time = ((Number(hour) * 60 + Number(minute) - offset) * 60 + Number(second)) * 1e3 + Number(fraction.padEnd(3, "0").slice(0, 3));
+  return midnight + time;
+}
+
+// ../../frontend/packages/expressions/src/values.ts
+function isRecord(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+function kindOf(value) {
+  if (value === null || value === void 0) return "nothing";
+  if (Array.isArray(value)) return "a list";
+  switch (typeof value) {
+    case "string":
+      return "text";
+    case "number":
+      return "a number";
+    case "boolean":
+      return "on/off";
+    case "object":
+      return isRecord(value) ? "a record" : "not plain data";
+    default:
+      return "not plain data";
+  }
+}
+
+// ../../frontend/packages/expressions/src/functions.ts
+var ARTICLE2 = { text: "text", number: "a number", boolean: "on/off", date: "a date", money: "an amount of money", list: "a list", url: "a URL" };
+var wants = (kinds) => kinds.map((kind) => ARTICLE2[kind] ?? kind).join(" or ");
+function checkParameters(name2, parameters, args) {
+  const least = parameters.filter((parameter) => !parameter.optional).length;
+  if (args.length < least || args.length > parameters.length) {
+    const count2 = least === parameters.length ? `${least}` : `${least} to ${parameters.length}`;
+    return { problem: `${name2} takes ${count2} argument${parameters.length === 1 ? "" : "s"} (${parameters.map((parameter) => parameter.optional ? `${parameter.name}?` : parameter.name).join(", ")}), not ${args.length}` };
+  }
+  for (const [index2, arg] of args.entries()) {
+    const parameter = parameters[index2];
+    if (mayBeEmpty(arg.type)) return { arg: index2, code: "empty", problem: `${name2}'s ${parameter.name} may be empty here; give a fallback with ??` };
+    if (!fits(arg.type, { kinds: parameter.kinds })) return { arg: index2, code: "type", problem: `${name2}'s ${parameter.name} must be ${wants(parameter.kinds)}, not ${describeType(arg.type)}${hint(arg.type, parameter.kinds)}` };
+    if (parameter.oneOf) {
+      const value = arg.node.type === "literal" ? arg.node.value : void 0;
+      if (typeof value !== "string" || !parameter.oneOf.includes(value)) return { arg: index2, code: "arguments", problem: `${name2}'s ${parameter.name} is one of ${parameter.oneOf.map((option) => `'${option}'`).join(", ")}, written as it is` };
+    }
+  }
+  return null;
+}
+function hint(actual, kinds) {
+  if (!kinds.includes("text")) return "";
+  switch (required(actual).kind) {
+    case "number":
+      return "; format it with formatNumber(\u2026)";
+    case "date":
+      return "; format it with formatDate(\u2026)";
+    case "money":
+      return "; format it with formatMoney(\u2026)";
+    default:
+      return "";
+  }
+}
+function simple(spec) {
+  return {
+    name: spec.name,
+    group: spec.group,
+    description: spec.description,
+    arity: [spec.parameters.filter((parameter) => !parameter.optional).length, spec.parameters.length],
+    signature: `${spec.name}(${spec.parameters.map((parameter) => parameter.optional ? `${parameter.name}?` : parameter.name).join(", ")})`,
+    check: (args) => checkParameters(spec.name, spec.parameters, args) ?? spec.result,
+    run: spec.run
+  };
+}
+function text2(value, name2, what) {
+  if (typeof value === "string") return value;
+  throw new ExpressionError(value === null ? "empty" : "type", `${name2}'s ${what} must be text, not ${kindOf(value)}`);
+}
+function number(value, name2, what) {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  throw new ExpressionError(value === null ? "empty" : "type", `${name2}'s ${what} must be a number, not ${kindOf(value)}`);
+}
+function integer2(value, name2, what, min, max) {
+  const n = number(value, name2, what);
+  if (!Number.isInteger(n) || n < min || n > max) throw new ExpressionError("range", `${name2}'s ${what} must be a whole number from ${min} to ${max}`);
+  return n;
+}
+function list(value, name2) {
+  if (Array.isArray(value)) return value;
+  throw new ExpressionError(value === null ? "empty" : "type", `${name2} needs a list, not ${kindOf(value)}`);
+}
+function withinResult(length, name2) {
+  if (length > LIMITS.result) throw new ExpressionError("range", `${name2} gives a text longer than ${LIMITS.result} characters`);
+}
+function result(value, name2) {
+  withinResult(value.length, name2);
+  return value;
+}
+var characters = (value) => Array.from(value);
+function readDate(value, name2) {
+  if (typeof value === "string") {
+    const day = ISO_DATE.test(value) ? readDay(value) : null;
+    if (day !== null) return { date: new Date(day), time: false };
+    const moment = ISO_DATE_TIME.test(value) ? readMoment(value) : null;
+    if (moment !== null) return { date: new Date(moment), time: true };
+  }
+  throw new ExpressionError(value === null ? "empty" : "type", `${name2} needs a date (such as 2026-10-18 or 2026-10-18T09:30:00Z), not ${typeof value === "string" ? `"${value.slice(0, 40)}"` : kindOf(value)}`);
+}
+var DATE_STYLES = ["short", "medium", "long", "full", "datetime", "time"];
+function shift(n, places) {
+  const [mantissa, exponent = "0"] = String(n).split("e");
+  return Number(`${mantissa}e${Number(exponent) + places}`);
+}
+var listOrText = (args, name2, index2 = 0) => {
+  const arg = args[index2];
+  if (mayBeEmpty(arg.type)) return { arg: index2, code: "empty", problem: `${name2}'s value may be empty here; give a fallback with ??` };
+  if (arg.type.kind === "list") return "list";
+  if (arg.type.kind === "text" || arg.type.kind === "url") return "text";
+  return { arg: index2, code: "type", problem: `${name2} takes a list or text, not ${describeType(arg.type)}` };
+};
+var arity = (name2, args, least, most, shape) => args.length < least || args.length > most ? { problem: `${name2} takes ${shape}, not ${args.length} argument${args.length === 1 ? "" : "s"}` } : null;
+var numberArgs = (name2, args, from) => {
+  for (let index2 = from; index2 < args.length; index2++) {
+    const type = args[index2].type;
+    if (mayBeEmpty(type)) return { arg: index2, code: "empty", problem: `${name2}'s argument may be empty here; give a fallback with ??` };
+    if (type.kind !== "number") return { arg: index2, code: "type", problem: `${name2} takes numbers, not ${describeType(type)}` };
+  }
+  return null;
+};
+var FUNCTION_LIST = [
+  // Formatting, per the page's locale.
+  simple({
+    name: "formatDate",
+    group: "format",
+    description: "A date as the page's language writes it: short, medium (the default), long or full; datetime adds the time, time shows only the time.",
+    parameters: [{ name: "date", kinds: ["date"] }, { name: "style", kinds: ["text"], optional: true, oneOf: DATE_STYLES }],
+    result: t.text,
+    run: ([value, style2 = "medium"], context) => {
+      const { date: date2, time } = readDate(value, "formatDate");
+      if (typeof style2 !== "string" || !DATE_STYLES.includes(style2)) throw new ExpressionError("arguments", `formatDate's style is one of ${DATE_STYLES.join(", ")}`);
+      if (style2 === "time" && !time) throw new ExpressionError("type", "formatDate can't show the time of a date without one");
+      const timeZone = time ? context.timeZone : "UTC";
+      const options = style2 === "time" ? { timeStyle: "short", timeZone } : style2 === "datetime" ? { dateStyle: "medium", ...time ? { timeStyle: "short" } : {}, timeZone } : { dateStyle: style2, timeZone };
+      return context.formatter(`date:${style2}:${time ? "time" : "day"}:${timeZone}`, () => new Intl.DateTimeFormat(context.locale, options)).format(date2);
+    }
+  }),
+  simple({
+    name: "formatNumber",
+    group: "format",
+    description: "A number as the page's language writes it (1.234,5 in Dutch), with as many decimals as given.",
+    parameters: [{ name: "number", kinds: ["number"] }, { name: "decimals", kinds: ["number"], optional: true }],
+    result: t.text,
+    run: ([value, decimals], context) => {
+      const n = number(value, "formatNumber", "number");
+      const places = decimals === void 0 ? void 0 : integer2(decimals, "formatNumber", "decimals", 0, 10);
+      const options = places === void 0 ? {} : { minimumFractionDigits: places, maximumFractionDigits: places };
+      return context.formatter(`number:${places ?? ""}`, () => new Intl.NumberFormat(context.locale, options)).format(n);
+    }
+  }),
+  simple({
+    name: "formatMoney",
+    group: "format",
+    description: "An amount of money ({ amount, currency }: minor units and an ISO 4217 code, SHADE's money type) as the page's language writes it: \u20AC 12,50.",
+    parameters: [{ name: "amount", kinds: ["money"] }],
+    result: t.text,
+    run: ([value], context) => {
+      if (!isRecord(value) || !Object.hasOwn(value, "amount") || !Object.hasOwn(value, "currency")) {
+        throw new ExpressionError(value === null ? "empty" : "type", `formatMoney needs an amount of money ({ amount, currency }), not ${kindOf(value)}`);
+      }
+      const cents = integer2(value.amount, "formatMoney", "amount", -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
+      const currency = value.currency;
+      if (typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency)) throw new ExpressionError("type", "formatMoney needs a currency code such as EUR");
+      const format = context.formatter(`money:${currency}`, () => {
+        try {
+          return new Intl.NumberFormat(context.locale, { style: "currency", currency });
+        } catch {
+          throw new ExpressionError("range", `${currency} is not a currency`);
+        }
+      });
+      return format.format(cents / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2));
+    }
+  }),
+  {
+    name: "translate",
+    group: "format",
+    signature: "translate(key)",
+    arity: [1, 1],
+    description: "The site's own text for a key, in the page's language.",
+    check: (args, context) => {
+      const problem = checkParameters("translate", [{ name: "key", kinds: ["text"] }], args);
+      if (problem) return problem;
+      const key = args[0].node.type === "literal" ? args[0].node.value : void 0;
+      if (typeof key !== "string") return { arg: 0, code: "arguments", problem: "translate's key is written as it is, such as translate('cart.empty')" };
+      if (!context.translations) return { arg: 0, code: "arguments", problem: "Translations cannot be checked here: no translation keys were given" };
+      if (!context.translations.has(key)) return { arg: 0, code: "arguments", problem: `The site has no translation ${key}` };
+      return t.text;
+    },
+    run: ([key], context) => {
+      const name2 = text2(key, "translate", "key");
+      if (!Object.hasOwn(context.translations, name2)) throw new ExpressionError("translation", `There is no translation ${name2} in ${context.locale}`);
+      return text2(context.translations[name2], "translate", "translation");
+    }
+  },
+  // Text.
+  simple({ name: "lower", group: "text", description: "The text in lowercase.", parameters: [{ name: "text", kinds: ["text", "url"] }], result: t.text, run: ([value], context) => result(text2(value, "lower", "text").toLocaleLowerCase(context.locale), "lower") }),
+  simple({ name: "upper", group: "text", description: "The text in uppercase.", parameters: [{ name: "text", kinds: ["text", "url"] }], result: t.text, run: ([value], context) => result(text2(value, "upper", "text").toLocaleUpperCase(context.locale), "upper") }),
+  simple({ name: "trim", group: "text", description: "The text without spaces at its start and end.", parameters: [{ name: "text", kinds: ["text", "url"] }], result: t.text, run: ([value]) => text2(value, "trim", "text").trim() }),
+  simple({
+    name: "startsWith",
+    group: "text",
+    description: "Whether the text starts with the other.",
+    parameters: [{ name: "text", kinds: ["text", "url"] }, { name: "start", kinds: ["text", "url"] }],
+    result: t.boolean,
+    run: ([value, start]) => text2(value, "startsWith", "text").startsWith(text2(start, "startsWith", "start"))
+  }),
+  simple({
+    name: "replace",
+    group: "text",
+    description: "The text with every occurrence of one text replaced by another (plain text, not a pattern).",
+    parameters: [{ name: "text", kinds: ["text", "url"] }, { name: "search", kinds: ["text", "url"] }, { name: "replacement", kinds: ["text", "url"] }],
+    result: t.text,
+    run: ([value, search, replacement]) => {
+      const find = text2(search, "replace", "search");
+      if (!find) throw new ExpressionError("range", "replace needs a text to search for");
+      const source = text2(value, "replace", "text");
+      const by = text2(replacement, "replace", "replacement");
+      const parts = source.split(find);
+      withinResult(source.length + (parts.length - 1) * (by.length - find.length), "replace");
+      return parts.join(by);
+    }
+  }),
+  // Lists (and text, where both make sense).
+  {
+    name: "length",
+    group: "list",
+    signature: "length(listOrText)",
+    arity: [1, 1],
+    description: "How many items a list has, or characters a text.",
+    check: (args) => {
+      const problem = arity("length", args, 1, 1, "a list or a text");
+      if (problem) return problem;
+      const kind = listOrText(args, "length");
+      return typeof kind === "string" ? t.number : kind;
+    },
+    run: ([value]) => typeof value === "string" ? characters(value).length : list(value, "length").length
+  },
+  {
+    name: "isEmpty",
+    group: "list",
+    signature: "isEmpty(value)",
+    arity: [1, 1],
+    description: "Whether a list has no items, a text no characters, or a value (an image, a link, rich text) is nothing.",
+    check: (args) => {
+      const problem = arity("isEmpty", args, 1, 1, "a list, a text, an image, a link or rich text");
+      if (problem) return problem;
+      const type = args[0].type;
+      if (type.kind === "null") return t.boolean;
+      const kind = required(type).kind;
+      return ["list", "text", "url", "image", "link", "richtext"].includes(kind) ? t.boolean : { arg: 0, code: "type", problem: `isEmpty takes a list, a text, an image, a link or rich text, not ${describeType(type)}` };
+    },
+    run: ([value]) => {
+      if (value === null) return true;
+      if (typeof value === "string") return value.length === 0;
+      if (typeof value === "object" && !Array.isArray(value)) return false;
+      return list(value, "isEmpty").length === 0;
+    }
+  },
+  ...["first", "last"].map((name2) => ({
+    name: name2,
+    group: "list",
+    signature: `${name2}(list)`,
+    arity: [1, 1],
+    description: `The ${name2} item of a list, or nothing when it is empty.`,
+    check: (args) => {
+      const problem = arity(name2, args, 1, 1, "a list");
+      if (problem) return problem;
+      const type = args[0].type;
+      if (mayBeEmpty(type)) return { arg: 0, code: "empty", problem: `${name2}'s list may be empty here; give a fallback with ??` };
+      return type.kind === "list" ? optional(type.item) : { arg: 0, code: "type", problem: `${name2} takes a list, not ${describeType(type)}` };
+    },
+    run: ([value]) => {
+      const items = list(value, name2);
+      return (name2 === "first" ? items[0] : items.at(-1)) ?? null;
+    }
+  })),
+  {
+    name: "slice",
+    group: "list",
+    signature: "slice(listOrText, start, end?)",
+    arity: [2, 3],
+    description: "Part of a list or a text, from start up to (not including) end; negative counts from the end.",
+    check: (args) => {
+      const problem = arity("slice", args, 2, 3, "a list or a text, a start and an optional end") ?? numberArgs("slice", args, 1);
+      if (problem) return problem;
+      const kind = listOrText(args, "slice");
+      return typeof kind === "string" ? kind === "text" ? t.text : args[0].type : kind;
+    },
+    run: ([value, start, end]) => {
+      const from = integer2(start, "slice", "start", -1e6, 1e6);
+      const to = end === void 0 ? void 0 : integer2(end, "slice", "end", -1e6, 1e6);
+      if (typeof value === "string") return characters(value).slice(from, to).join("");
+      return list(value, "slice").slice(from, to);
+    }
+  },
+  {
+    name: "includes",
+    group: "list",
+    signature: "includes(listOrText, value)",
+    arity: [2, 2],
+    description: "Whether a list holds the value, or a text holds the other text.",
+    check: (args) => {
+      const problem = arity("includes", args, 2, 2, "a list or a text, and a value");
+      if (problem) return problem;
+      const kind = listOrText(args, "includes");
+      if (typeof kind !== "string") return kind;
+      const value = args[1].type;
+      if (kind === "text") return fits(value, { kinds: ["text", "url"] }) ? t.boolean : { arg: 1, code: "type", problem: `includes looks for text in a text, not ${describeType(value)}` };
+      const item = args[0].type.item;
+      if (!["text", "url", "number", "boolean", "date"].includes(required(item).kind)) return { arg: 0, code: "type", problem: `includes compares text, numbers, dates or on/off values, not ${describeType(item)}` };
+      return unify(item, value) && !mayBeEmpty(value) ? t.boolean : { arg: 1, code: "type", problem: `includes looks for ${describeType(item)} in this list, not ${describeType(value)}` };
+    },
+    run: ([value, needle]) => {
+      if (typeof value === "string") return value.includes(text2(needle, "includes", "value"));
+      return list(value, "includes").some((item) => item === needle);
+    }
+  },
+  {
+    name: "join",
+    group: "list",
+    signature: "join(list, separator?)",
+    arity: [1, 2],
+    description: 'A list of texts as one text, with a separator between them (", " by default).',
+    check: (args) => {
+      const problem = arity("join", args, 1, 2, "a list of text and an optional separator");
+      if (problem) return problem;
+      const type = args[0].type;
+      if (mayBeEmpty(type)) return { arg: 0, code: "empty", problem: "join's list may be empty here; give a fallback with ??" };
+      if (type.kind !== "list" || !fits(type.item, { kinds: ["text", "url"] })) return { arg: 0, code: "type", problem: `join takes a list of text, not ${describeType(type)}${type.kind === "list" ? hint(type.item, ["text"]) : ""}` };
+      const separator = args[1]?.type;
+      if (separator && !fits(separator, { kinds: ["text"] })) return { arg: 1, code: "type", problem: `join's separator must be text, not ${describeType(separator)}` };
+      return t.text;
+    },
+    run: ([value, separator = ", "]) => {
+      const glue = text2(separator, "join", "separator");
+      const items = list(value, "join").map((item, index2) => text2(item, "join", `item ${index2 + 1}`));
+      withinResult(items.reduce((sum, item) => sum + item.length, 0) + Math.max(0, items.length - 1) * glue.length, "join");
+      return items.join(glue);
+    }
+  },
+  // Math.
+  ...["min", "max"].map((name2) => ({
+    name: name2,
+    group: "math",
+    signature: `${name2}(a, b, \u2026) or ${name2}(list)`,
+    arity: [1, LIMITS.args],
+    description: `The ${name2 === "min" ? "smallest" : "largest"} of some numbers, or of a list of numbers.`,
+    check: (args) => {
+      const first = args[0]?.type;
+      if (args.length === 1 && first?.kind === "list") return fits(first.item, { kinds: ["number"] }) ? t.number : { arg: 0, code: "type", problem: `${name2} takes a list of numbers, not ${describeType(first)}` };
+      return arity(name2, args, 2, LIMITS.args, `2 to ${LIMITS.args} numbers or one list of numbers`) ?? numberArgs(name2, args, 0) ?? t.number;
+    },
+    run: (args) => {
+      if (args.length === 1 && !Array.isArray(args[0])) throw new ExpressionError("arguments", `${name2} takes 2 to ${LIMITS.args} numbers or one list of numbers`);
+      const values = args.length === 1 ? args[0] : args;
+      if (!values.length) throw new ExpressionError("empty", `${name2} of an empty list`);
+      let out = number(values[0], name2, "number 1");
+      for (let index2 = 1; index2 < values.length; index2++) {
+        const value = number(values[index2], name2, `number ${index2 + 1}`);
+        if (name2 === "min" ? value < out : value > out) out = value;
+      }
+      return Object.is(out, -0) ? 0 : out;
+    }
+  })),
+  simple({
+    name: "round",
+    group: "math",
+    description: "A number rounded to a whole number, or to as many decimals as given (halves round up).",
+    parameters: [{ name: "number", kinds: ["number"] }, { name: "decimals", kinds: ["number"], optional: true }],
+    result: t.number,
+    run: ([value, decimals]) => {
+      const n = number(value, "round", "number");
+      const places = decimals === void 0 ? 0 : integer2(decimals, "round", "decimals", 0, 10);
+      const rounded = shift(Math.round(shift(n, places)), -places);
+      if (!Number.isFinite(rounded)) throw new ExpressionError("range", "round gives a number out of range");
+      return Object.is(rounded, -0) ? 0 : rounded;
+    }
+  }),
+  ...["floor", "ceil", "abs"].map((name2) => simple({
+    name: name2,
+    group: "math",
+    description: { floor: "A number rounded down.", ceil: "A number rounded up.", abs: "A number without its sign." }[name2],
+    parameters: [{ name: "number", kinds: ["number"] }],
+    result: t.number,
+    run: ([value]) => {
+      const out = Math[name2](number(value, name2, "number"));
+      return Object.is(out, -0) ? 0 : out;
+    }
+  }))
+];
+var FUNCTIONS = new Map(FUNCTION_LIST.map((fn) => [fn.name, fn]));
+
+// ../../frontend/packages/expressions/src/urls.ts
+var LINK_SCHEMES = ["http", "https", "mailto", "tel"];
+var WEB_SCHEMES = ["http", "https"];
+var NEVER_SCHEMES = /* @__PURE__ */ new Set(["javascript", "vbscript", "data", "file", "blob", "filesystem", "about"]);
+var MAX_URL = 2e3;
+var RELATIVE = /^(\/(?![/\\])|#|\?|\.\.?\/)/;
+var SCHEME = /^([a-z][a-z0-9+.-]*):/i;
+function hasUnsafeCharacter(url2) {
+  for (const character of url2) {
+    const code = character.codePointAt(0);
+    if (code <= 32 || code >= 127 && code <= 159 || character === "\\" || /\s/.test(character)) return true;
+  }
+  return false;
+}
+var schemeProblem = (scheme, schemes) => schemes.includes(scheme) && !NEVER_SCHEMES.has(scheme) ? null : `URLs with ${scheme}: are not allowed here (allowed: ${schemes.length ? schemes.map((s) => `${s}:`).join(", ") : "only addresses on the site"})`;
+function urlProblem(url2, schemes) {
+  if (url2.length === 0) return "A URL cannot be empty";
+  if (url2.length > MAX_URL) return `A URL may be at most ${MAX_URL} characters`;
+  if (hasUnsafeCharacter(url2)) return "A URL cannot contain spaces, control characters or backslashes";
+  if (RELATIVE.test(url2)) return null;
+  if (schemes.length === 0) return "Only an address on the site is allowed here, starting with /";
+  const scheme = SCHEME.exec(url2)?.[1]?.toLowerCase();
+  if (!scheme) return "A URL must start with a scheme (such as https://), /, #, ? or ./";
+  const problem = schemeProblem(scheme, schemes);
+  if (problem) return problem;
+  if ((scheme === "http" || scheme === "https") && !/^https?:\/\/[^/?#]/i.test(url2)) return `A ${scheme} URL needs a host: ${scheme}://example.com`;
+  return null;
+}
+var MAX_KNOWN_URLS = 64;
+var TOO_MANY_URLS = `Too many possible URLs to check (more than ${MAX_KNOWN_URLS}); simplify the expression`;
+
+// ../../frontend/packages/expressions/src/formula.ts
+var FormulaSyntaxError = class extends Error {
+  start;
+  end;
+  constructor(message, start, end) {
+    super(message);
+    this.start = start;
+    this.end = end;
+  }
+};
+var OPERATORS = ["??", "==", "!=", "<=", ">=", "&&", "||", "<", ">", "+", "-", "*", "/", "%", "!", "?", ":", "(", ")", ",", "."];
+var NUMBER = /\d+(\.\d+)?([eE][+-]?\d+)?/y;
+var NAME = /[A-Za-z_][A-Za-z0-9_]*/y;
+var ESCAPES = { "\\": "\\", "'": "'", '"': '"', "n": "\n", "t": "	", "r": "\r" };
+function tokenize(source) {
+  const tokens = [];
+  let at = 0;
+  while (at < source.length) {
+    const char = source[at];
+    if (/\s/.test(char)) {
+      at++;
+      continue;
+    }
+    if (/\d/.test(char)) {
+      NUMBER.lastIndex = at;
+      const match = NUMBER.exec(source)[0];
+      const value = Number(match);
+      if (!Number.isFinite(value)) throw new FormulaSyntaxError("This number is too large", at, at + match.length);
+      tokens.push({ kind: "number", value, start: at, end: at + match.length });
+      at += match.length;
+      if (/[A-Za-z_]/.test(source[at] ?? "")) throw new FormulaSyntaxError("A number is followed by a space or an operator", at, at + 1);
+      continue;
+    }
+    if (/[A-Za-z_]/.test(char)) {
+      NAME.lastIndex = at;
+      const match = NAME.exec(source)[0];
+      if (!IDENTIFIER.test(match)) throw new FormulaSyntaxError("A name has at most 64 characters", at, at + match.length);
+      tokens.push({ kind: "name", value: match, start: at, end: at + match.length });
+      at += match.length;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      const start = at;
+      let value = "";
+      at++;
+      for (; ; ) {
+        if (at >= source.length) throw new FormulaSyntaxError("This text is not closed", start, source.length);
+        const next = source[at];
+        if (next === char) break;
+        if (next === "\n") throw new FormulaSyntaxError("A text stays on one line (write \\n for a new line)", start, at);
+        if (next === "\\") {
+          const code = source[at + 1] ?? "";
+          if (code === "u" && /^[0-9a-fA-F]{4}$/.test(source.slice(at + 2, at + 6))) {
+            value += String.fromCharCode(Number.parseInt(source.slice(at + 2, at + 6), 16));
+            at += 6;
+            continue;
+          }
+          if (!Object.hasOwn(ESCAPES, code)) throw new FormulaSyntaxError(`\\${code} is not an escape; use \\\\, \\', \\", \\n, \\t, \\r or \\uXXXX`, at, at + 2);
+          value += ESCAPES[code];
+          at += 2;
+          continue;
+        }
+        value += next;
+        at++;
+      }
+      at++;
+      tokens.push({ kind: "string", value, start, end: at });
+      continue;
+    }
+    const op = OPERATORS.find((candidate) => source.startsWith(candidate, at));
+    if (op) {
+      tokens.push({ kind: "op", value: op, start: at, end: at + op.length });
+      at += op.length;
+      continue;
+    }
+    const advice = {
+      "=": "use == to compare",
+      "&": 'use && for "and"',
+      "|": 'use || for "or"',
+      "[": "read list items with first(\u2026), last(\u2026) or slice(\u2026)",
+      "`": `write text between ' or "`
+    };
+    throw new FormulaSyntaxError(`Unexpected ${char}${Object.hasOwn(advice, char) ? `: ${advice[char]}` : ""}`, at, at + 1);
+  }
+  tokens.push({ kind: "end", value: "", start: source.length, end: source.length });
+  return tokens;
+}
+var PRECEDENCE = {
+  "??": 2,
+  "||": 3,
+  "&&": 4,
+  "==": 5,
+  "!=": 5,
+  "<": 6,
+  "<=": 6,
+  ">": 6,
+  ">=": 6,
+  "+": 7,
+  "-": 7,
+  "*": 8,
+  "/": 8,
+  "%": 8
+};
+var TERNARY = 1;
+var MAX_NESTING = LIMITS.depth * 3 + 8;
+function parseFormula(source) {
+  if (typeof source !== "string") return { ok: false, problem: { message: "A formula is text", key: "expressions.errors.formulaIsText", start: 0, end: 0 } };
+  if (source.length > LIMITS.formula) return { ok: false, problem: { message: `A formula has at most ${LIMITS.formula} characters`, start: LIMITS.formula, end: source.length } };
+  const spans = /* @__PURE__ */ new WeakMap();
+  let tokens;
+  try {
+    tokens = tokenize(source);
+  } catch (error) {
+    if (error instanceof FormulaSyntaxError) return { ok: false, problem: { message: error.message, start: error.start, end: error.end } };
+    throw error;
+  }
+  let index2 = 0;
+  let nesting = 0;
+  const peek = () => tokens[index2];
+  const next = () => tokens[index2++];
+  const isOp = (value) => peek().kind === "op" && peek().value === value;
+  const expect = (value, what) => {
+    const token = next();
+    if (token.kind !== "op" || token.value !== value) throw new FormulaSyntaxError(`Expected ${what}${describe(token)}`, token.start, Math.max(token.end, token.start + 1));
+    return token;
+  };
+  const describe = (token) => token.kind === "end" ? " before the end" : `, not ${token.kind === "string" ? "a text" : token.kind === "number" ? "a number" : `"${token.value}"`}`;
+  const mark = (node, start, end) => {
+    spans.set(node, { start, end });
+    return node;
+  };
+  const spanOf = (node) => spans.get(node);
+  const deeper = (token) => {
+    if (++nesting > MAX_NESTING) throw new FormulaSyntaxError(`A formula may be nested at most ${LIMITS.depth} levels deep`, token.start, token.end);
+  };
+  const expression2 = () => {
+    deeper(peek());
+    const test = binary2(TERNARY + 1);
+    let out = test;
+    if (isOp("?")) {
+      next();
+      const then = expression2();
+      expect(":", ": and the value when the condition is false");
+      const otherwise = expression2();
+      out = mark({ type: "conditional", test, then, else: otherwise }, spanOf(test).start, spanOf(otherwise).end);
+    }
+    nesting--;
+    return out;
+  };
+  const binary2 = (least) => {
+    let left = prefix();
+    for (; ; ) {
+      const token = peek();
+      if (token.kind !== "op" || !BINARY_OPERATORS.includes(token.value)) return left;
+      const operator = token.value;
+      const precedence = PRECEDENCE[operator];
+      if (precedence < least) return left;
+      next();
+      deeper(token);
+      const right = binary2(precedence + 1);
+      nesting--;
+      left = mark({ type: "binary", operator, left, right }, spanOf(left).start, spanOf(right).end);
+    }
+  };
+  const prefix = () => {
+    const token = peek();
+    if (token.kind === "op" && (token.value === "!" || token.value === "-")) {
+      next();
+      deeper(token);
+      const operand = prefix();
+      nesting--;
+      if (token.value === "-" && operand.type === "literal" && typeof operand.value === "number") {
+        return mark({ type: "literal", value: operand.value === 0 ? 0 : -operand.value }, token.start, spanOf(operand).end);
+      }
+      return mark({ type: "unary", operator: token.value, operand }, token.start, spanOf(operand).end);
+    }
+    return postfix();
+  };
+  const postfix = () => {
+    const node = primary();
+    if (!isOp(".")) return node;
+    const keys = [];
+    let end = spanOf(node).end;
+    while (isOp(".")) {
+      next();
+      const key = next();
+      if (key.kind !== "name") throw new FormulaSyntaxError(`Expected a field name after .${describe(key)}`, key.start, Math.max(key.end, key.start + 1));
+      keys.push(key.value);
+      end = key.end;
+    }
+    if (node.type === "literal") throw new FormulaSyntaxError("A literal has no fields", spanOf(node).start, end);
+    if (node.type === "path") return mark({ ...node, keys: [...node.keys, ...keys] }, spanOf(node).start, end);
+    if (node.type === "member") return mark({ ...node, keys: [...node.keys, ...keys] }, spanOf(node).start, end);
+    return mark({ type: "member", object: node, keys }, spanOf(node).start, end);
+  };
+  const primary = () => {
+    const token = next();
+    switch (token.kind) {
+      case "number":
+        return mark({ type: "literal", value: token.value }, token.start, token.end);
+      case "string":
+        return mark({ type: "literal", value: token.value }, token.start, token.end);
+      case "name": {
+        if (KEYWORDS.has(token.value)) return mark({ type: "literal", value: token.value === "null" ? null : token.value === "true" }, token.start, token.end);
+        if (isOp("(")) {
+          next();
+          const args = [];
+          if (!isOp(")")) {
+            for (; ; ) {
+              args.push(expression2());
+              if (!isOp(",")) break;
+              next();
+            }
+          }
+          const close = expect(")", ") to close the call");
+          return mark({ type: "call", name: token.value, args }, token.start, close.end);
+        }
+        return mark({ type: "path", root: token.value, keys: [] }, token.start, token.end);
+      }
+      case "op":
+        if (token.value === "(") {
+          const inner = expression2();
+          const close = expect(")", ") to close the parenthesis");
+          spans.set(inner, { start: token.start, end: close.end });
+          return inner;
+        }
+        throw new FormulaSyntaxError(`Unexpected "${token.value}"`, token.start, token.end);
+      case "end":
+        throw new FormulaSyntaxError(source.trim() ? "The formula ends too early" : "The formula is empty", token.start, token.end);
+    }
+  };
+  let parsed;
+  try {
+    parsed = expression2();
+    const rest = peek();
+    if (rest.kind !== "end") throw new FormulaSyntaxError(`Unexpected ${rest.kind === "op" ? `"${rest.value}"` : rest.kind === "name" ? rest.value : "value"}: an operator or the end was expected`, rest.start, rest.end);
+  } catch (error) {
+    if (error instanceof FormulaSyntaxError) return { ok: false, problem: { message: error.message, start: error.start, end: error.end } };
+    throw error;
+  }
+  const read = readExpression(parsed);
+  const byPath = pathSpans(parsed, (node) => spans.get(node) ?? { start: 0, end: source.length });
+  if (!read.ok) {
+    const issue = read.issues[0];
+    const span = closestSpan(byPath, issue.path) ?? { start: 0, end: source.length };
+    return { ok: false, problem: { message: issue.message, ...span } };
+  }
+  return { ok: true, expression: read.expression, spans: byPath };
+}
+function closestSpan(spans, path2) {
+  for (let at = path2; ; at = at.includes(".") ? at.slice(0, at.lastIndexOf(".")) : "") {
+    if (Object.hasOwn(spans, at)) return spans[at];
+    if (!at) return void 0;
+  }
+}
+function pathSpans(expression2, spanOf) {
+  const out = {};
+  const stack2 = [{ node: expression2, path: "" }];
+  while (stack2.length) {
+    const { node, path: path2 } = stack2.pop();
+    out[path2] = spanOf(node);
+    for (const [key, child] of childrenOf(node)) stack2.push({ node: child, path: path2 ? `${path2}.${key}` : key });
+  }
+  return out;
+}
+
+// ../../frontend/packages/tree/src/nodes.ts
+import * as z8 from "zod";
+
+// ../../frontend/packages/tree/src/embed.ts
+var MAX_EMBED = 2e4;
+var SCRIPT_TAG = /<\s*\/?\s*script/i;
+var EVENT_ATTRIBUTE = /[\s"'/]on[a-z]+\s*=/i;
+var SCRIPT_URL = /(?:java|vb)script\s*:/i;
+var SRCDOC = /[\s"'/]srcdoc\s*=/i;
+var CHARACTER_REFERENCE = /&#(?:x([0-9a-f]+)|([0-9]+));?|&(tab|newline|colon|amp|quot|apos|lt|gt|nbsp);/gi;
+var NAMED = { tab: "	", newline: "\n", colon: ":", amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: "\xA0" };
+var URL_DROPPED = /[\t\n\r]/g;
+function decodeCharacterReference(digits, radix) {
+  const significant = digits.replace(/^0+/, "");
+  const code = significant.length > 8 ? Infinity : Number.parseInt(significant || "0", radix);
+  return code > 0 && code <= 1114111 && !(code >= 55296 && code <= 57343) ? String.fromCodePoint(code) : "\uFFFD";
+}
+function asUrlText(html) {
+  return html.replace(CHARACTER_REFERENCE, (_, hex, decimal, name2) => hex ? decodeCharacterReference(hex, 16) : decimal ? decodeCharacterReference(decimal, 10) : NAMED[name2.toLowerCase()]).replace(URL_DROPPED, "");
+}
+function embedProblem(html) {
+  if (html.length > MAX_EMBED) return `An embed may hold at most ${MAX_EMBED} characters`;
+  if (SCRIPT_TAG.test(html)) return "An embed cannot contain scripts";
+  if (EVENT_ATTRIBUTE.test(html)) return "An embed cannot contain event handler attributes (on\u2026)";
+  if (SCRIPT_URL.test(html) || SCRIPT_URL.test(asUrlText(html))) return "An embed cannot contain javascript: or vbscript: URLs";
+  if (SRCDOC.test(html)) return "An embed cannot contain srcdoc";
+  return null;
+}
+
+// ../../frontend/packages/tree/src/events.ts
+import * as z7 from "zod";
+
+// ../../frontend/packages/tree/src/expression.ts
+import * as z5 from "zod";
+
+// ../../frontend/packages/tree/src/names.ts
+import * as z4 from "zod";
+var OBJECT_MEMBERS = FORBIDDEN_NAMES;
+var isObjectMember = (name2) => OBJECT_MEMBERS.has(name2);
+var notObjectMember = (name2) => !isObjectMember(name2);
+var RESERVED = "This name is reserved (constructor, prototype, toString and the like)";
+var NodeId = z4.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).refine(notObjectMember, RESERVED);
+var Name = z4.string().min(1).max(64).regex(/^[a-z][A-Za-z0-9]*$/, "A name such as product or heroImage").refine(notObjectMember, RESERVED);
+var ComponentName = z4.string().min(1).max(64).regex(/^([a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)?|shade:[a-z][a-z0-9-]*)$/).refine((name2) => name2.replace(/^shade:/, "").split(".").every(notObjectMember), RESERVED);
+var ClassId = z4.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).refine(notObjectMember, RESERVED);
+var LanguageCode = z4.string().regex(/^[a-z]{2,3}(-[A-Z]{2})?$/, "A language code such as nl, en or nl-BE");
+
+// ../../frontend/packages/tree/src/expression.ts
+var Expression = z5.custom().superRefine((value, context) => {
+  const read = readExpression(value);
+  if (read.ok) return;
+  for (const issue of read.issues) context.addIssue({ code: "custom", message: issue.message, path: issue.path ? issue.path.split(".").map((part2) => /^\d+$/.test(part2) ? Number(part2) : part2) : [] });
+});
+var SCOPE_ROOTS = ["entry", "site", "page", "visitor", "props", "state", "event"];
+var RESERVED_NAMES = [.../* @__PURE__ */ new Set([...SCOPE_ROOTS, "page", "locale", "data", "sources", ...JS_RESERVED, ...OBJECT_MEMBERS])];
+var EVENT_TYPE = t.object({ value: t.text, checked: t.boolean });
+var SEARCH_RESULT_TYPE = t.object({ title: t.text, url: t.url, excerpt: t.text });
+var PAGE_TYPE = t.object({ id: t.text, language: t.text, languages: t.list(t.object({ code: t.text, name: t.text, url: t.url, current: t.boolean })) });
+var ACCOUNT_USER_TYPE = t.object({ name: t.text, email: t.text });
+var SOCKET_TYPE_VALUE = t.object({ status: t.text, count: t.number, type: t.text });
+var STATE_TYPES = { text: t.text, number: t.number, boolean: t.boolean, searchResult: SEARCH_RESULT_TYPE };
+
+// ../../frontend/packages/tree/src/values.ts
+import * as z6 from "zod";
+var BindingObject = z6.strictObject({
+  kind: z6.literal("binding"),
+  expression: Expression
+});
+function valueOf(literal6) {
+  return z6.discriminatedUnion("kind", [
+    z6.strictObject({ kind: z6.literal("literal"), value: literal6 }),
+    BindingObject
+  ]);
+}
+var MAX_TEXT = 1e4;
+var Translated = z6.record(LanguageCode, z6.string().max(MAX_TEXT)).refine((text4) => Object.keys(text4).length > 0, "A text needs at least one language");
+var EntryLinkObject = z6.strictObject({
+  kind: z6.literal("entry"),
+  collection: z6.string().max(64).regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/),
+  id: z6.uuid(),
+  anchor: z6.string().max(64).regex(/^[A-Za-z][\w-]*$/).optional()
+});
+var EntryLink = EntryLinkObject;
+var LinkLiteral = z6.discriminatedUnion("kind", [
+  EntryLinkObject.extend({ newTab: z6.boolean().optional() }),
+  z6.strictObject({
+    kind: z6.literal("url"),
+    url: z6.string().superRefine((url2, context) => {
+      const problem = urlProblem(url2, LINK_SCHEMES);
+      if (problem) context.addIssue({ code: "custom", message: problem });
+    }),
+    newTab: z6.boolean().optional()
+  })
+]);
+var ImageLiteral = z6.strictObject({ mediaId: z6.uuid() });
+var SourceName = z6.string().max(100).regex(/^(collection:[a-z][a-z0-9-]*|[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*)$/);
+var MAX_SOURCE_PARAMETERS = 32;
+var ParameterName = z6.string().min(1).max(64).regex(/^[A-Za-z][\w-]*$/).refine((name2) => !isObjectMember(name2), "This name is reserved");
+var SourceLiteral = z6.strictObject({
+  source: SourceName,
+  parameters: z6.record(ParameterName, z6.json()).refine((parameters) => Object.keys(parameters).length <= MAX_SOURCE_PARAMETERS, `A source takes at most ${MAX_SOURCE_PARAMETERS} parameters`).optional()
+});
+
+// ../../frontend/packages/tree/src/events.ts
+var EVENT_NAMES = ["click", "submit", "change", "input", "keydown", "load"];
+var ACCOUNT_STEPS = ["session", "signIn", "signUp", "signOut", "forgotPassword", "resetPassword", "confirm", "deleteAccount", "downloadData"];
+var EVENT_KEYS = ["Enter", "Escape", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "Tab"];
+var ROUTE_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+var MAX_EVENTS = 8;
+var MAX_ACTIONS = 16;
+var MAX_BODY_FIELDS = 16;
+var PluginName = z7.string().max(64).regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "A plugin name such as wishlist or opening-hours");
+var RoutePath = z7.string().max(200).regex(/^(\/[A-Za-z0-9_-]+)+$|^\/$/, "A route such as /items or /items/featured");
+var SocketPath = z7.string().max(200).regex(/^(\/[A-Za-z0-9_-]+|\/:[A-Za-z][A-Za-z0-9]*)+$/, "A socket path such as /live or /rooms/:room");
+var SocketType = z7.string().regex(/^[A-Za-z][A-Za-z0-9_.:-]{0,39}$/, "A message type of letters, digits and _.:-");
+var InteractionId = z7.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).refine((id3) => !isObjectMember(id3), "This name is reserved");
+var FormId = z7.string().min(1).max(64).regex(/^[A-Za-z][\w-]{0,63}$/);
+var NavigateTarget = valueOf(z7.string().max(2e3).superRefine((url2, context) => {
+  const problem = urlProblem(url2, LINK_SCHEMES);
+  if (problem) context.addIssue({ code: "custom", message: problem });
+}));
+var Action = z7.discriminatedUnion("action", [
+  z7.strictObject({ action: z7.literal("setState"), state: Name, value: Expression }),
+  z7.strictObject({ action: z7.literal("toggleState"), state: Name }),
+  z7.strictObject({ action: z7.literal("navigate"), to: NavigateTarget }),
+  z7.strictObject({ action: z7.literal("submitForm"), form: FormId }),
+  z7.strictObject({ action: z7.literal("searchSite"), query: Expression, results: Name }),
+  z7.strictObject({
+    action: z7.literal("callRoute"),
+    plugin: PluginName,
+    route: RoutePath,
+    method: z7.enum(ROUTE_METHODS),
+    query: z7.record(Name, Expression).refine((query) => Object.keys(query).length <= MAX_BODY_FIELDS, `A route call sends at most ${MAX_BODY_FIELDS} fields in its address`).optional(),
+    body: z7.record(Name, Expression).refine((body) => Object.keys(body).length <= MAX_BODY_FIELDS, `A route call sends at most ${MAX_BODY_FIELDS} fields`).optional(),
+    form: z7.union([z7.literal(true), FormId]).optional(),
+    result: Name.optional(),
+    status: Name.optional(),
+    idempotent: z7.literal(true).optional(),
+    challenge: z7.literal(true).optional(),
+    repeat: z7.strictObject({ every: z7.number().int().min(2).max(60), while: Expression, realtime: z7.literal(true).optional() }).optional()
+  }),
+  z7.strictObject({ action: z7.literal("playInteraction"), interaction: InteractionId }),
+  // What `text` gives, on the visitor's clipboard: a code to share, an address. `status` (text) says `copied` or
+  // `failed`. Only on a visitor's gesture: never on `load`.
+  z7.strictObject({ action: z7.literal("copyText"), text: Expression, status: Name.optional() }),
+  z7.strictObject({ action: z7.literal("account"), step: z7.enum(ACCOUNT_STEPS), status: Name, account: Name.optional(), form: FormId.optional() }),
+  z7.strictObject({
+    action: z7.literal("listenSocket"),
+    plugin: PluginName,
+    path: SocketPath,
+    socket: Name,
+    params: z7.record(Name, Expression).refine((params) => Object.keys(params).length <= MAX_BODY_FIELDS, `A socket path has at most ${MAX_BODY_FIELDS} parameters`).optional(),
+    then: z7.lazy(() => z7.array(Action).min(1).max(4)).optional()
+  }),
+  z7.strictObject({
+    action: z7.literal("sendSocket"),
+    socket: Name,
+    type: SocketType,
+    data: z7.record(Name, Expression).refine((data) => Object.keys(data).length <= MAX_BODY_FIELDS, `A socket message sends at most ${MAX_BODY_FIELDS} fields`).optional()
+  })
+]);
+var EventHandler = z7.strictObject({
+  on: z7.enum(EVENT_NAMES),
+  key: z7.enum(EVENT_KEYS).optional(),
+  actions: z7.array(Action).min(1).max(MAX_ACTIONS)
+}).refine((handler) => handler.key === void 0 || handler.on === "keydown", { message: "Only a keydown is narrowed to a key", params: { key: "tree.errors.keyOnlyOnKeydown" }, path: ["key"] });
+var EventHandlers = z7.array(EventHandler).min(1).max(MAX_EVENTS);
+
+// ../../frontend/packages/tree/src/dom-names.ts
+var DOM_PROPERTIES = [
+  // Object.prototype
+  "constructor",
+  "hasOwnProperty",
+  "isPrototypeOf",
+  "propertyIsEnumerable",
+  "toLocaleString",
+  "toString",
+  "valueOf",
+  "prototype",
+  // EventTarget, Node, Element, HTMLElement
+  "addEventListener",
+  "removeEventListener",
+  "dispatchEvent",
+  "attributes",
+  "children",
+  "childNodes",
+  "childElementCount",
+  "firstChild",
+  "lastChild",
+  "firstElementChild",
+  "lastElementChild",
+  "nextSibling",
+  "previousSibling",
+  "nextElementSibling",
+  "previousElementSibling",
+  "parentNode",
+  "parentElement",
+  "nodeName",
+  "nodeType",
+  "nodeValue",
+  "ownerDocument",
+  "baseURI",
+  "isConnected",
+  "textContent",
+  "innerHTML",
+  "outerHTML",
+  "innerText",
+  "outerText",
+  "appendChild",
+  "removeChild",
+  "insertBefore",
+  "replaceChild",
+  "cloneNode",
+  "contains",
+  "normalize",
+  "hasChildNodes",
+  "getRootNode",
+  "querySelector",
+  "querySelectorAll",
+  "getAttribute",
+  "setAttribute",
+  "removeAttribute",
+  "hasAttribute",
+  "toggleAttribute",
+  "getAttributeNode",
+  "setAttributeNode",
+  "getElementsByTagName",
+  "getElementsByClassName",
+  "insertAdjacentHTML",
+  "insertAdjacentElement",
+  "insertAdjacentText",
+  "className",
+  "classList",
+  "id",
+  "tagName",
+  "localName",
+  "namespaceURI",
+  "prefix",
+  "slot",
+  "style",
+  "dataset",
+  "shadowRoot",
+  "attachShadow",
+  "append",
+  "prepend",
+  "remove",
+  "before",
+  "after",
+  "replaceWith",
+  "replaceChildren",
+  "matches",
+  "closest",
+  "focus",
+  "blur",
+  "click",
+  "hidden",
+  "title",
+  "lang",
+  "dir",
+  "nonce",
+  "tabIndex",
+  "accessKey",
+  "draggable",
+  "inert",
+  "contentEditable",
+  "isContentEditable",
+  "offsetParent",
+  "part",
+  "setHTMLUnsafe",
+  "getHTML",
+  // HTMLFormElement
+  "acceptCharset",
+  "action",
+  "autocomplete",
+  "elements",
+  "encoding",
+  "enctype",
+  "length",
+  "method",
+  "name",
+  "noValidate",
+  "target",
+  "rel",
+  "relList",
+  "submit",
+  "requestSubmit",
+  "reset",
+  "checkValidity",
+  "reportValidity",
+  // Document
+  "URL",
+  "documentURI",
+  "domain",
+  "cookie",
+  "referrer",
+  "location",
+  "lastModified",
+  "readyState",
+  "body",
+  "head",
+  "images",
+  "embeds",
+  "plugins",
+  "links",
+  "forms",
+  "scripts",
+  "anchors",
+  "applets",
+  "all",
+  "currentScript",
+  "defaultView",
+  "documentElement",
+  "implementation",
+  "characterSet",
+  "charset",
+  "inputEncoding",
+  "contentType",
+  "doctype",
+  "activeElement",
+  "designMode",
+  "open",
+  "close",
+  "write",
+  "writeln",
+  "execCommand",
+  "createElement",
+  "createElementNS",
+  "createTextNode",
+  "createEvent",
+  "createRange",
+  "createComment",
+  "createDocumentFragment",
+  "createAttribute",
+  "getElementById",
+  "getElementsByName",
+  "getSelection",
+  "importNode",
+  "adoptNode",
+  "hasFocus",
+  "fonts",
+  "styleSheets",
+  "adoptedStyleSheets",
+  "visibilityState",
+  "fullscreenElement",
+  "scrollingElement",
+  "compatMode",
+  "evaluate",
+  "timeline",
+  // Window. Not `top`: it can't be overridden (unforgeable), and `#top` is the usual back-to-top anchor.
+  "window",
+  "self",
+  "parent",
+  "opener",
+  "frames",
+  "frameElement",
+  "document",
+  "history",
+  "navigation",
+  "navigator",
+  "origin",
+  "status",
+  "closed",
+  "localStorage",
+  "sessionStorage",
+  "indexedDB",
+  "crypto",
+  "performance",
+  "screen",
+  "alert",
+  "confirm",
+  "prompt",
+  "print",
+  "stop",
+  "postMessage",
+  "fetch",
+  "setTimeout",
+  "setInterval",
+  "clearTimeout",
+  "clearInterval",
+  "queueMicrotask",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+  "eval",
+  "globalThis",
+  "customElements",
+  "trustedTypes",
+  "isSecureContext",
+  "crossOriginIsolated",
+  "caches",
+  "console",
+  "external",
+  "event",
+  "scheduler",
+  "cookieStore",
+  "innerWidth",
+  "innerHeight",
+  "scrollX",
+  "scrollY",
+  "scrollTo",
+  "scrollBy",
+  "scroll",
+  "atob",
+  "btoa",
+  "structuredClone",
+  "getComputedStyle",
+  "matchMedia",
+  "visualViewport",
+  "devicePixelRatio",
+  "speechSynthesis",
+  "clientInformation"
+];
+var DOM_PROPERTY_NAMES = new Set(DOM_PROPERTIES);
+
+// ../../frontend/packages/tree/src/html.ts
+var text3 = { kind: "text" };
+var str = { kind: "string" };
+var bool = { kind: "boolean" };
+var id2 = { kind: "id" };
+var ids = { kind: "ids" };
+var name = { kind: "name" };
+var int = (min, max) => ({ kind: "number", min, max, integer: true });
+var num = { kind: "number" };
+var oneOf = (...values) => ({ kind: "enum", values });
+var webUrl = { kind: "url", schemes: WEB_SCHEMES };
+var mediaFile = (...accept) => ({ kind: "media", accept });
+var linkUrl = { kind: "url", schemes: LINK_SCHEMES, entries: true };
+var liveRole = { role: oneOf("status", "alert") };
+var GLOBAL_ATTRIBUTES = {
+  "id": id2,
+  "title": text3,
+  "lang": { kind: "language" },
+  "dir": oneOf("ltr", "rtl", "auto"),
+  // Only 0 (in the tab order) and -1 (focusable by script): a positive tabindex breaks the page's focus order.
+  "tabindex": int(-1, 0),
+  "translate": oneOf("yes", "no"),
+  "aria-label": text3,
+  "aria-labelledby": ids,
+  "aria-describedby": ids,
+  "aria-hidden": oneOf("true"),
+  // Which item of a set is the current one: the menu's link to the page shown (`page`), bound to its `current`.
+  "aria-current": { kind: "enum", values: ["page", "step", "location", "date", "time", "true"], bindable: true }
+};
+var HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"];
+var SECTIONING = ["article", "aside", "nav", "section"];
+var flow = (spec = {}) => ({ phrasing: false, content: "flow", ...spec });
+var phrasing = (spec = {}) => ({ phrasing: true, content: "phrasing", ...spec });
+var block = (spec = {}) => ({ phrasing: false, content: "phrasing", ...spec });
+var empty = (spec = {}) => ({ phrasing: true, content: "none", ...spec });
+var media = {
+  controls: bool,
+  muted: bool,
+  loop: bool,
+  autoplay: bool,
+  preload: oneOf("none", "metadata", "auto")
+};
+var formControl = { name: { kind: "name", bindable: true }, disabled: bool, required: bool, autocomplete: str };
+var TAGS = {
+  // Sections and landmarks.
+  header: flow({ notInside: ["header", "footer", "main"] }),
+  footer: flow({ notInside: ["header", "footer", "main"] }),
+  main: flow(),
+  nav: flow({ notInside: ["main"] }),
+  section: flow({ attributes: liveRole }),
+  article: flow({ notInside: ["main"] }),
+  aside: flow({ notInside: ["main"] }),
+  search: flow(),
+  address: flow({ notInside: [...HEADINGS, ...SECTIONING, "header", "footer", "address"] }),
+  hgroup: { phrasing: false, content: { only: [...HEADINGS, "p"] } },
+  ...Object.fromEntries(HEADINGS.map((tag) => [tag, block()])),
+  // Grouping.
+  div: flow({ attributes: liveRole }),
+  p: block({ attributes: liveRole }),
+  pre: block(),
+  blockquote: flow({ attributes: { cite: webUrl } }),
+  figure: flow(),
+  figcaption: flow({ parents: ["figure"] }),
+  ul: { phrasing: false, content: { only: ["li"] } },
+  ol: { phrasing: false, content: { only: ["li"] }, attributes: { start: int(-1e6, 1e6), reversed: bool, type: oneOf("1", "a", "A", "i", "I") } },
+  li: flow({ parents: ["ul", "ol"], attributes: { value: int(-1e6, 1e6) } }),
+  dl: { phrasing: false, content: { only: ["dt", "dd", "div"] } },
+  // A `div` groups a term with its descriptions only directly in a `dl`.
+  dt: flow({ parents: ["dl", "div"], parentsIn: { div: ["dl"] }, notInside: [...HEADINGS, ...SECTIONING, "header", "footer"] }),
+  dd: flow({ parents: ["dl", "div"], parentsIn: { div: ["dl"] } }),
+  hr: { phrasing: false, content: "none" },
+  // Text.
+  a: {
+    phrasing: true,
+    content: "transparent",
+    interactive: "href",
+    noInteractiveInside: true,
+    notInside: ["a"],
+    attributes: {
+      href: linkUrl,
+      target: oneOf("_self", "_blank"),
+      rel: { kind: "tokens", values: ["nofollow", "noopener", "noreferrer", "sponsored", "ugc", "external", "me"] },
+      hreflang: { kind: "language" },
+      download: bool
+    }
+  },
+  span: phrasing({ attributes: liveRole }),
+  strong: phrasing(),
+  em: phrasing(),
+  b: phrasing(),
+  i: phrasing(),
+  u: phrasing(),
+  s: phrasing(),
+  small: phrasing(),
+  mark: phrasing(),
+  code: phrasing(),
+  kbd: phrasing(),
+  samp: phrasing(),
+  var: phrasing(),
+  sub: phrasing(),
+  sup: phrasing(),
+  abbr: phrasing(),
+  cite: phrasing(),
+  bdi: phrasing(),
+  q: phrasing({ attributes: { cite: webUrl } }),
+  dfn: phrasing({ notInside: ["dfn"] }),
+  time: phrasing({ attributes: { datetime: str } }),
+  data: phrasing({ attributes: { value: str } }),
+  ins: { phrasing: true, content: "transparent", attributes: { cite: webUrl, datetime: str } },
+  del: { phrasing: true, content: "transparent", attributes: { cite: webUrl, datetime: str } },
+  br: empty(),
+  wbr: empty(),
+  // Media. An image is a media library image or a file on the site, never another host's; its srcset (and its other
+  // formats) are the renderer's (B4), from the media library, and `sizes` tells the browser which of them to pick. Audio, video and their tracks: the media library, the site or https.
+  img: empty({
+    attributes: {
+      src: { kind: "image" },
+      alt: text3,
+      // Which of the media library's sizes the browser picks (B4 writes the `srcset`); default `100vw`.
+      sizes: { kind: "string", max: 500 },
+      width: int(1, 1e4),
+      height: int(1, 1e4),
+      loading: oneOf("lazy", "eager"),
+      decoding: oneOf("async", "sync", "auto")
+    }
+  }),
+  picture: { phrasing: true, content: { only: ["source", "img"] } },
+  source: { phrasing: false, content: "none", parents: ["picture", "audio", "video"], attributes: { src: mediaFile("video/*", "audio/*"), type: str, media: str } },
+  track: {
+    phrasing: false,
+    content: "none",
+    parents: ["audio", "video"],
+    attributes: { src: mediaFile("text/vtt"), kind: oneOf("subtitles", "captions", "descriptions", "chapters"), srclang: { kind: "language" }, label: text3, default: bool }
+  },
+  audio: { phrasing: true, content: { only: ["source", "track"] }, interactive: "controls", notInside: ["audio", "video"], attributes: { ...media, src: mediaFile("audio/*") } },
+  video: {
+    phrasing: true,
+    content: { only: ["source", "track"] },
+    interactive: "controls",
+    notInside: ["audio", "video"],
+    attributes: { ...media, src: mediaFile("video/*"), poster: { kind: "image" }, playsinline: bool, width: int(1, 1e4), height: int(1, 1e4) }
+  },
+  // Tables. Rows stand in a thead, tbody or tfoot, never directly in the table (a browser would add a tbody around
+  // them, and the tree would no longer match the page).
+  table: { phrasing: false, content: { only: ["caption", "colgroup", "thead", "tbody", "tfoot"] } },
+  caption: flow({ parents: ["table"], notInside: ["table"] }),
+  colgroup: { phrasing: false, content: { only: ["col"] }, parents: ["table"], attributes: { span: int(1, 1e3) } },
+  col: { phrasing: false, content: "none", parents: ["colgroup"], attributes: { span: int(1, 1e3) } },
+  thead: { phrasing: false, content: { only: ["tr"] }, parents: ["table"] },
+  tbody: { phrasing: false, content: { only: ["tr"] }, parents: ["table"] },
+  tfoot: { phrasing: false, content: { only: ["tr"] }, parents: ["table"] },
+  tr: { phrasing: false, content: { only: ["th", "td"] }, parents: ["thead", "tbody", "tfoot"] },
+  th: flow({
+    parents: ["tr"],
+    notInside: [...HEADINGS, ...SECTIONING, "header", "footer"],
+    attributes: { colspan: int(1, 1e3), rowspan: int(0, 65534), headers: ids, scope: oneOf("row", "col", "rowgroup", "colgroup"), abbr: text3 }
+  }),
+  td: flow({ parents: ["tr"], attributes: { colspan: int(1, 1e3), rowspan: int(0, 65534), headers: ids } }),
+  // Disclosure. A summary is what opens its details: nothing interactive inside it.
+  details: flow({ interactive: "always", attributes: { open: bool, name } }),
+  summary: block({ parents: ["details"], noInteractiveInside: true }),
+  // Forms. A form has no `action` or `method`: where its data goes is the renderer's form handling (B4), never an
+  // address in the tree.
+  form: flow({ notInside: ["form"], attributes: { name, novalidate: bool } }),
+  fieldset: flow({ attributes: { name, disabled: bool } }),
+  legend: block({ parents: ["fieldset"] }),
+  label: phrasing({ interactive: "always", notInside: ["label"], attributes: { for: id2 } }),
+  button: phrasing({
+    interactive: "always",
+    noInteractiveInside: true,
+    attributes: {
+      "type": oneOf("button", "submit", "reset"),
+      name,
+      "value": str,
+      "disabled": bool,
+      // A toggle button's state (a segmented choice, a filter): bound to the island's state, or fixed.
+      "aria-pressed": { kind: "enum", values: ["true", "false", "mixed"], bindable: true }
+    }
+  }),
+  input: empty({
+    interactive: "always",
+    attributes: {
+      ...formControl,
+      // No `file` (uploads are a form handler's). A `password` stands only in a form of a client island that only the
+      // account action sends (validate.ts), for SHADE's accounts (decision 0010).
+      type: oneOf("text", "email", "tel", "url", "number", "search", "checkbox", "radio", "date", "time", "datetime-local", "month", "week", "range", "color", "hidden", "submit", "reset", "button", "password"),
+      value: str,
+      placeholder: text3,
+      readonly: bool,
+      checked: bool,
+      multiple: bool,
+      min: str,
+      max: str,
+      step: str,
+      minlength: int(0, 1e5),
+      maxlength: int(0, 1e5),
+      size: int(1, 1e3),
+      pattern: str,
+      list: id2
+    }
+  }),
+  textarea: {
+    phrasing: true,
+    content: "text",
+    interactive: "always",
+    attributes: { ...formControl, placeholder: text3, readonly: bool, rows: int(1, 1e3), cols: int(1, 1e3), minlength: int(0, 1e5), maxlength: int(0, 1e5) }
+  },
+  select: { phrasing: true, content: { only: ["option", "optgroup", "hr"] }, interactive: "always", attributes: { ...formControl, multiple: bool, size: int(1, 1e3) } },
+  optgroup: { phrasing: false, content: { only: ["option"] }, parents: ["select"], attributes: { label: text3, disabled: bool } },
+  option: { phrasing: false, content: "text", parents: ["select", "optgroup"], attributes: { value: str, label: text3, selected: bool, disabled: bool } },
+  output: phrasing({ attributes: { for: ids, name } }),
+  meter: phrasing({ notInside: ["meter"], attributes: { value: num, min: num, max: num, low: num, high: num, optimum: num } }),
+  progress: phrasing({ notInside: ["progress"], attributes: { value: num, max: num } })
+};
+
+// ../../frontend/packages/tree/src/nodes.ts
+var SCHEMA_VERSION = 2;
+var MAX_CHILDREN = 1e3;
+var StateOption = z8.string().regex(/^[a-z][a-z0-9-]{0,31}$/, "A short lower-case name such as site or all-plugins");
+var MAX_STATE_OPTIONS = 16;
+var AttributeLiteral = z8.union([z8.string().max(2e3), z8.number().finite(), z8.boolean(), ImageLiteral, EntryLink, Translated]);
+var AttributeName = z8.string().min(1).max(64).regex(/^[a-z][a-z0-9-]*$/i, "An attribute name such as href or aria-label");
+var Classes = z8.array(ClassId).max(32);
+var NodeList = z8.lazy(() => z8.array(TreeNode).max(MAX_CHILDREN));
+var Json = z8.json();
+var MAX_LOCKED_PROPERTIES = 64;
+var NodeLocks = z8.strictObject({
+  structure: z8.boolean().optional(),
+  properties: z8.array(z8.string().min(1).max(130).regex(/^[a-z][A-Za-z]*(\.[A-Za-z][\w-]*)?$/, "A field such as tag, attributes.href or props.title")).max(MAX_LOCKED_PROPERTIES).refine((names) => new Set(names).size === names.length, "Each field is locked once").optional(),
+  styles: z8.boolean().optional()
+});
+var ElementNodeSchema = z8.strictObject({
+  id: NodeId,
+  type: z8.literal("element"),
+  tag: z8.string().min(1).max(16).regex(/^[a-z][a-z0-9]*$/, "A lowercase tag name such as section"),
+  attributes: z8.record(AttributeName, valueOf(AttributeLiteral)).optional(),
+  classes: Classes.optional(),
+  events: EventHandlers.optional(),
+  children: NodeList.optional(),
+  locks: NodeLocks.optional()
+});
+var TextNodeSchema = z8.strictObject({
+  id: NodeId,
+  type: z8.literal("text"),
+  value: valueOf(Translated),
+  locks: NodeLocks.optional()
+});
+var ComponentNodeSchema = z8.strictObject({
+  id: NodeId,
+  type: z8.literal("component"),
+  component: ComponentName,
+  variant: z8.string().min(1).max(64).optional(),
+  props: z8.record(Name, valueOf(Json)).optional(),
+  slots: z8.record(Name, NodeList).optional(),
+  classes: Classes.optional(),
+  parts: z8.record(Name, Classes).optional(),
+  locks: NodeLocks.optional()
+});
+var IfNodeSchema = z8.strictObject({
+  id: NodeId,
+  type: z8.literal("if"),
+  condition: valueOf(z8.boolean()),
+  then: NodeList,
+  else: NodeList.optional(),
+  locks: NodeLocks.optional()
+});
+var EachNodeSchema = z8.strictObject({
+  id: NodeId,
+  type: z8.literal("each"),
+  source: valueOf(SourceLiteral),
+  item: Name,
+  index: Name.optional(),
+  key: Expression,
+  children: NodeList,
+  empty: NodeList.optional(),
+  locks: NodeLocks.optional()
+});
+var SlotNodeSchema = z8.strictObject({
+  id: NodeId,
+  type: z8.literal("slot"),
+  name: Name,
+  fallback: NodeList.optional(),
+  locks: NodeLocks.optional()
+});
+var RouteRefSchema = z8.strictObject({ plugin: PluginName, method: z8.enum(ROUTE_METHODS), route: RoutePath });
+var StateDeclaration = z8.strictObject({
+  type: z8.enum(["text", "number", "boolean", "list", "answer", "account", "socket"]),
+  items: z8.enum(["text", "number", "boolean", "searchResult"]).optional(),
+  route: RouteRefSchema.optional(),
+  kept: z8.union([z8.literal(true), z8.literal("session")]).optional(),
+  options: z8.array(StateOption).min(2).max(MAX_STATE_OPTIONS).refine((options) => new Set(options).size === options.length, "Each option once").optional(),
+  range: z8.strictObject({ min: z8.number().finite(), max: z8.number().finite() }).refine((range) => range.min < range.max, "The first end is below the second").optional(),
+  initial: valueOf(Json)
+}).refine((state) => state.items === void 0 || state.type === "list", { message: "Only a list says what its items are", params: { key: "tree.errors.itemsOnlyOnList" }, path: ["items"] }).refine((state) => state.route !== void 0 === (state.type === "answer"), { message: "A route's answer names its route, and only it does", params: { key: "tree.errors.answerNamesRoute" }, path: ["route"] }).refine((state) => !state.kept || state.type === "text" || state.type === "number" || state.type === "boolean", { message: "Only text, a number or on/off is kept in the browser", params: { key: "tree.errors.keptTypes" }, path: ["kept"] }).refine((state) => state.options === void 0 || state.type === "text", { message: "Only text has a fixed set of options", params: { key: "tree.errors.optionsOnlyOnText" }, path: ["options"] }).refine((state) => state.range === void 0 || state.type === "number", { message: "Only a number has a range", params: { key: "tree.errors.rangeOnlyOnNumber" }, path: ["range"] }).refine((state) => !state.kept || state.options === void 0 && state.range === void 0, { message: "What styles read is never kept in the browser", params: { key: "tree.errors.styledNotKept" }, path: ["kept"] });
+var IslandNodeSchema = z8.strictObject({
+  id: NodeId,
+  type: z8.literal("island"),
+  render: z8.enum(["server", "client"]),
+  state: z8.record(Name, StateDeclaration).optional(),
+  children: NodeList,
+  locks: NodeLocks.optional()
+});
+var EmbedNodeSchema = z8.strictObject({
+  id: NodeId,
+  type: z8.literal("embed"),
+  html: z8.string().min(1).superRefine((html, context) => {
+    const problem = embedProblem(html);
+    if (problem) context.addIssue({ code: "custom", message: problem });
+  }),
+  locks: NodeLocks.optional()
+});
+var TreeNode = z8.lazy(() => z8.discriminatedUnion("type", [
+  ElementNodeSchema,
+  TextNodeSchema,
+  ComponentNodeSchema,
+  IfNodeSchema,
+  EachNodeSchema,
+  SlotNodeSchema,
+  IslandNodeSchema,
+  EmbedNodeSchema
+]));
+var NodeTree = z8.strictObject({
+  version: z8.literal(SCHEMA_VERSION),
+  nodes: NodeList
+});
+
+// ../../frontend/packages/tree/src/build.ts
+function formula(text4) {
+  const parsed = parseFormula(text4);
+  if (!parsed.ok) throw new Error(`The formula "${text4}": ${parsed.problem.message}`);
+  return parsed.expression;
+}
+var expression = (value) => typeof value === "string" ? formula(value) : value;
+var bound = (value) => ({ kind: "binding", expression: expression(value) });
+var tree = (...nodes) => ({ version: SCHEMA_VERSION, nodes });
+var el = (id3, tag, children = [], attributes, events) => ({ id: id3, type: "element", tag, ...attributes ? { attributes } : {}, ...events ? { events } : {}, children });
+var show = (id3, value) => ({ id: id3, type: "text", value: bound(value) });
+var when = (id3, condition, then, otherwise) => ({ id: id3, type: "if", condition: bound(condition), then, ...otherwise ? { else: otherwise } : {} });
+
+// ../../frontend/packages/styles/src/build.ts
+var v = (name2) => ({ kind: "var", name: name2 });
+var kw = (value) => ({ kind: "keyword", value });
+var num2 = (value) => ({ kind: "number", value });
+var px = (value) => ({ kind: "length", value, unit: "px" });
+var style = (declarations, ...more) => ({ rules: [{ declarations }, ...more] });
+var sides = (prefix, block2, inline = block2) => ({ [`${prefix}-top`]: block2, [`${prefix}-bottom`]: block2, [`${prefix}-left`]: inline, [`${prefix}-right`]: inline });
+var radius = (value) => ({ "border-top-left-radius": value, "border-top-right-radius": value, "border-bottom-right-radius": value, "border-bottom-left-radius": value });
+
+// ../website/shared/bindings.ts
+var scalar = (kind) => ({ kind });
+var optional2 = (type) => ({ kind: "optional", type });
+var SITE_EXPRESSION_TYPE = { kind: "object", fields: { name: scalar("text"), url: scalar("url") } };
+var VISITOR_EXPRESSION_TYPE = {
+  kind: "object",
+  fields: { signedIn: scalar("boolean"), name: optional2(scalar("text")), email: optional2(scalar("text")) }
+};
+
+// ../website/sdk/index.ts
+var t2 = (key) => ({ $t: key });
+var themeBorder = (bottomOnly = false) => Object.fromEntries((bottomOnly ? ["bottom"] : ["top", "right", "bottom", "left"]).flatMap((side) => [
+  [`border-${side}-width`, px(1)],
+  [`border-${side}-style`, kw("solid")],
+  [`border-${side}-color`, v("color-border")]
+]));
+var themeButton = (primary) => ({
+  ...sides("padding", v("space-2"), v("space-4")),
+  ...radius(v("radius")),
+  "font-weight": num2(600),
+  ...primary ? { "background-color": v("color-primary"), "color": v("color-primary-contrast") } : themeBorder()
+});
+
+// server/starters.ts
+var goalProp = { type: "text", translatable: false, required: true, label: t2("starters.props.goal") };
+var labelProp = { type: "text", required: true, label: t2("starters.props.label") };
+var linkProp = { type: "link", required: true, label: t2("starters.props.link") };
+var countedLink = (id3) => el(id3, "a", [show(`${id3}-text`, "props.label")], { "href": bound("props.link"), "data-goal": bound("props.goal") });
+var STARTERS = [
+  {
+    name: "analytics-counted-button",
+    label: t2("starters.countedButton.label"),
+    description: t2("starters.countedButton.description"),
+    component: {
+      tree: tree(when("analytics-counted-button-if", "!isEmpty(props.label)", [countedLink("analytics-counted-button")])),
+      props: { label: labelProp, link: linkProp, goal: goalProp },
+      defaults: { label: t2("starters.countedButton.text"), link: { kind: "url", url: "/" }, goal: "get-started" }
+    },
+    local: {
+      "analytics-counted-button": style({ ...themeButton(true), "display": kw("inline-block"), "text-decoration-line": kw("none") })
+    }
+  },
+  {
+    name: "analytics-counted-link",
+    label: t2("starters.countedLink.label"),
+    description: t2("starters.countedLink.description"),
+    component: {
+      tree: tree(when("analytics-counted-link-if", "!isEmpty(props.label)", [countedLink("analytics-counted-link")])),
+      props: { label: labelProp, link: linkProp, goal: goalProp },
+      defaults: { label: t2("starters.countedLink.text"), link: { kind: "url", url: "https://github.com" }, goal: "github" }
+    },
+    local: {}
+  }
+];
+
+// shared/actions.ts
+var ANALYTICS_ACTIONS = {
+  /** Read the counts through the AI's tools (AN6): summary, goals, page paths. Counts only, nothing about a person. */
+  "analytics.read": []
+};
+
+// module.ts
+var module_default = defineModule({
+  name: "analytics",
+  version: "0.1.0",
+  shade: "^0.1.0-next.0",
+  description: "Page views without cookies: of the site, and of other sites with a script tag.",
+  // What it may do (SHADE decision 0011): its public routes (the counter and its script) and the admin's, and hearing
+  // its own settings saved (subscribe).
+  capabilities: { http: {}, dashPlaces: {}, consent: {}, subscribe: {} },
+  // Its settings hook runs as the module itself (SHADE decision 0014), so it asks for the rebuild in its own name.
+  uses: ["rebuild.request"],
+  // Its head part sends each page view to this instance, without cookies or anything kept about the visitor past the
+  // day (analytics:0001 point 13), so the site asks no consent for it. An owner who prefers to ask anyway switches
+  // on `askConsent`: the category applies then, and the head part waits until the visitor allows it.
+  consent: {
+    exempt: { reason: "Counts page views on this instance only: no cookies, no IP address or browser string kept, a visitor recognised for one day." },
+    categories: [{
+      key: "statistics",
+      label: "consent.statistics.label",
+      description: "consent.statistics.description",
+      purpose: "consent.statistics.purpose"
+    }],
+    head: "statistics",
+    askWhen: async (ctx) => (await getModuleSettings(ctx, "analytics")).askConsent === true
+  },
+  settings: {
+    fields: [{ kind: "toggle", name: "askConsent", label: "analytics.settings.askConsent", help: "analytics.settings.askConsentHelp", defaultValue: false }]
+  },
+  // The site's pages carry the banner and the head part as built, so a change of askConsent rebuilds them, as switching
+  // the module on or off does.
+  on: {
+    "packages.module.settings-changed": async (ctx, event) => {
+      const { plugin, changed } = event.data;
+      if (plugin === "analytics" && changed.includes("askConsent")) requestRebuild(ctx, "Asking for consent changed");
+    }
+  },
+  db: {
+    tables: { analyticsSites, analyticsDaily, analyticsSeen, analyticsReferrers, analyticsCampaigns, analyticsPaths, analyticsBreakdowns, analyticsGoals, analyticsGoalsDaily },
+    migrationsFolder: "migrations"
+  },
+  server: { routes },
+  // Counted button and Counted link for the website editor (SHADE decision 0012; batch AN2): links that count a goal
+  // through their `data-goal` attribute, which the head part sends. Only while the website module is installed and on.
+  contributes: { website: { starters: STARTERS } },
+  // Read-only tools for an AI assistant (AN6): the summary, the goals and the page paths, counts only.
+  mcp: { tools: analyticsTools },
+  permissions: {
+    actions: ANALYTICS_ACTIONS,
+    // The AI's tools need an action the module grants to `ai`; admins hold it as they hold every action.
+    grants: { ai: ["analytics.read"] }
+  },
+  dash: {
+    locales: "dash/locales",
+    pages: [
+      { path: "/modules/analytics/analytics", name: "analytics", file: "dash/AnalyticsPage.vue" }
+    ],
+    sidebar: [
+      { label: "analytics.sidebar", icon: "i-lucide-chart-column", to: "/modules/analytics/analytics", requires: "content.read", section: "insights" }
+    ],
+    widgets: [
+      {
+        id: "visits",
+        label: "analytics.widgets.visits",
+        description: "analytics.widgets.visitsDescription",
+        file: "dash/VisitsWidget.vue",
+        requires: "content.read",
+        size: "medium",
+        sizes: ["small", "medium", "wide"],
+        settings: [
+          {
+            kind: "select",
+            name: "days",
+            label: "analytics.period",
+            options: [
+              { label: "analytics.widgets.days7", value: "7" },
+              { label: "analytics.widgets.days30", value: "30" },
+              { label: "analytics.widgets.days90", value: "90" }
+            ],
+            defaultValue: "30"
+          }
+        ]
+      }
+    ]
+  },
+  // Counts, and one pseudonymous thing: the daily hash of IP and browser per site, kept at most one day and not linked to
+  // an account (decision 0017). So there is no `personalData` part: nothing here can be looked up or exported per person.
+  retention: [
+    {
+      // A visitor is recognised for one day only (decision 0017). Earlier days' hashes go here, within the hour after
+      // midnight (a hit deletes none of them).
+      key: "visitors",
+      label: "analytics.retention.visitors",
+      help: "analytics.retention.visitorsHelp",
+      defaultDays: 1,
+      minDays: 1,
+      fixed: true,
+      purge: async (db, _before, now) => {
+        const today = localParts2(now, (await readSiteSettings2(db)).timeZone).date;
+        return (await db.delete(analyticsSeen).where(lt(analyticsSeen.day, today)).returning({ day: analyticsSeen.day })).length;
+      }
+    },
+    {
+      // Page views, referrers, campaigns, page paths, devices, countries, languages, not-found pages and goals per day:
+      // counts, but a row per page per day.
+      key: "counts",
+      label: "analytics.retention.counts",
+      help: "analytics.retention.countsHelp",
+      defaultDays: 730,
+      minDays: 90,
+      purge: async (db, before) => {
+        const day = localParts2(before, (await readSiteSettings2(db)).timeZone).date;
+        const daily = await db.delete(analyticsDaily).where(lt(analyticsDaily.day, day)).returning({ day: analyticsDaily.day });
+        const referrers = await db.delete(analyticsReferrers).where(lt(analyticsReferrers.day, day)).returning({ day: analyticsReferrers.day });
+        const campaigns = await db.delete(analyticsCampaigns).where(lt(analyticsCampaigns.day, day)).returning({ day: analyticsCampaigns.day });
+        const paths = await db.delete(analyticsPaths).where(lt(analyticsPaths.day, day)).returning({ day: analyticsPaths.day });
+        const breakdowns = await db.delete(analyticsBreakdowns).where(lt(analyticsBreakdowns.day, day)).returning({ day: analyticsBreakdowns.day });
+        const goals = await db.delete(analyticsGoalsDaily).where(lt(analyticsGoalsDaily.day, day)).returning({ day: analyticsGoalsDaily.day });
+        return daily.length + referrers.length + campaigns.length + paths.length + breakdowns.length + goals.length;
+      }
+    }
+  ]
+});
+export {
+  AnalyticsEvent,
+  AnalyticsHit,
+  AnalyticsQuery,
+  CreateAnalyticsGoalInput,
+  CreateAnalyticsSiteInput,
+  GoalName,
+  PagePathsQuery,
+  module_default as default
+};

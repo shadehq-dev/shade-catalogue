@@ -1,0 +1,191 @@
+{
+  "appointments": {
+    "title": "Afspraken",
+    "sidebar": "Afspraken",
+    "tabs": {
+      "upcoming": "Komend",
+      "services": "Diensten",
+      "hours": "Openingstijden",
+      "locations": "Vestigingen"
+    },
+    "empty": "Geen afspraken vanaf vandaag.",
+    "leads": {
+      "upcoming": "Vanaf vandaag, in de tijdzone van de site ({timeZone}). Open er een om alles te zien wat de bezoeker opgaf."
+    },
+    "detail": {
+      "open": "Open de afspraak van {name}, {when}",
+      "status": "Status",
+      "when": "Wanneer",
+      "location": "Locatie",
+      "email": "E-mail",
+      "phone": "Telefoon",
+      "note": "Opmerking",
+      "consent": "Toestemming",
+      "booked": "Geboekt op",
+      "service": "Dienst",
+      "price": "Prijs"
+    },
+    "hoursIntro": "Bezoekers kunnen tijden binnen deze openingstijden boeken. Wijzigen laat bestaande afspraken zoals ze zijn.",
+    "hoursSaved": "Openingstijden opgeslagen",
+    "hoursFailed": "De openingstijden konden niet worden opgeslagen",
+    "hoursChanged": {
+      "title": "Iemand anders heeft de openingstijden intussen gewijzigd",
+      "description": "Je wijzigingen zijn niet opgeslagen, dus die van de ander gaan niet verloren. Laad opnieuw om de openingstijden te zien zoals ze nu zijn; je wijzigingen hier vervallen.",
+      "reload": "Openingstijden opnieuw laden"
+    },
+    "cancel": {
+      "button": "Annuleren",
+      "buttonLabel": "Annuleren: de afspraak van {name}, {when}",
+      "title": "Afspraak van {name} annuleren?",
+      "description": "{when}. Diegene krijgt een e-mail dat de afspraak is geannuleerd, en de tijd komt weer vrij.",
+      "confirm": "Afspraak annuleren",
+      "done": "Afspraak geannuleerd",
+      "failed": "De afspraak kon niet worden geannuleerd"
+    },
+    "settings": {
+      "recipients": "Nieuwe afspraken sturen naar",
+      "recipientsHelp": "Wie hoort van nieuwe afspraken: typ een e-mailadres en druk op Enter. Leeg: alleen de bezoeker krijgt een e-mail.",
+      "requireConsent": "Toestemming verplicht",
+      "requireConsentHelp": "Bezoekers moeten aanvinken dat ze akkoord gaan met het gebruik van hun gegevens voor ze boeken; boekingen zonder, of met een andere tekst dan de tekst hieronder, worden geweigerd.",
+      "reminderHours": "Herinnering (uren vooraf)",
+      "reminderHoursHelp": "Hoeveel uur voor een afspraak de bezoeker een herinnering per e-mail krijgt, met de annuleerlink (0 tot 168). 0: geen herinneringen. Een afspraak die later geboekt wordt, krijgt er geen. Een wijziging verplaatst de herinneringen die nog komen (0 zegt ze af).",
+      "consentTexts": "Tekst bij de toestemming",
+      "consentTextsHelp": "Wat het boekingsblok bij het vinkje voor toestemming toont, per taal van de site (nl, en…). De tekst waarmee de bezoeker akkoord ging, wordt bij de afspraak bewaard. Zonder: \"Ik ga akkoord dat mijn gegevens voor deze afspraak worden gebruikt.\" en \"I agree that my details are used for this appointment.\"",
+      "addConsentText": "Taal toevoegen",
+      "consentLanguage": "Taal (code)",
+      "consentText": "Tekst",
+      "offerMinutes": "Een vrijgekomen tijd aanbieden voor (minuten)",
+      "offerMinutesHelp": "Komt een volle tijd vrij, dan krijgt de eerste bezoeker op de wachtlijst een e-mail en houden we de tijd zo lang voor hem of haar vast."
+    },
+    "plugin": {
+      "title": "Afspraken",
+      "description": "Bezoekers boeken een vrije tijd op je site; jij beheert de openingstijden en ziet de afspraken hier."
+    },
+    "retention": {
+      "appointments": "Afspraken",
+      "appointmentsHelp": "Geteld vanaf het einde van elke afspraak. Een boeking die de bezoeker niet bevestigde, gaat na een uur weg."
+    },
+    "consent": "Toestemming gegeven: “{text}”, {date}",
+    "privacy": {
+      "appointments": "Afspraken"
+    },
+    "showCanceled": "Geannuleerde afspraken tonen",
+    "email": {
+      "source": "Afspraken"
+    },
+    "locations": {
+      "intro": "Met vestigingen kiezen bezoekers er een bij het boeken. Hosts en boekingsbeheerders van een vestiging zien de afspraken daarvan op je site, op een pagina met het medewerkersblok: geef hun de rol Afspraken: Medewerker of Afspraken: Manager, voor de vestiging, onder Gebruikers. Managers kunnen daarna zelf anderen daar medewerker maken.",
+      "empty": "Geen vestigingen: afspraken horen bij het bedrijf als geheel.",
+      "name": "Naam van de vestiging",
+      "add": "Vestiging toevoegen",
+      "added": "Vestiging toegevoegd",
+      "remove": "Verwijderen",
+      "removeLabel": "Verwijderen: de vestiging {name}",
+      "removeTitle": "De vestiging {name} verwijderen?",
+      "removeDescription": "De afspraken blijven, zonder vestiging. Hosts en boekingsbeheerders met een groep voor deze vestiging zien ze niet meer.",
+      "removed": "Vestiging verwijderd",
+      "failed": "De vestigingen konden niet worden gewijzigd"
+    },
+    "actions": {
+      "read": "Afspraken bekijken",
+      "manage": "Afspraken beheren",
+      "ai": {
+        "read": "Afspraaktijden lezen met de tools van de AI"
+      },
+      "book": "Boeking",
+      "cancel-own": "Geannuleerd door de bezoeker",
+      "host-cancel": "Geannuleerd door een medewerker"
+    },
+    "accountRoles": {
+      "host": "Host",
+      "booking-manager": "Booking manager"
+    },
+    "abilities": {
+      "bookings": {
+        "read": "Boekingen van de vestiging bekijken",
+        "manage": "Boekingen van de vestiging beheren"
+      },
+      "host": {
+        "assign": "Anderen medewerker maken"
+      }
+    },
+    "contactPanel": {
+      "title": "Afspraken",
+      "none": "Geen afspraken.",
+      "more": "en {n} eerdere afspraak | en {n} eerdere afspraken",
+      "open": "Naar de afspraken",
+      "confirmed": "Geboekt",
+      "canceled": "Geannuleerd"
+    },
+    "widgets": {
+      "soon": "Binnenkort",
+      "soonDescription": "Bevestigde afspraken vanaf nu tot het einde van morgen.",
+      "soonCount": "afspraak vandaag of morgen | afspraken vandaag of morgen",
+      "soonEmpty": "Geen afspraken vandaag of morgen.",
+      "soonOpen": "Open de afspraken",
+      "soonMore": "en nog {n} | en nog {n}",
+      "today": "Vandaag",
+      "tomorrow": "Morgen"
+    },
+    "errors": {
+      "timeTaken": "Deze tijd is niet meer vrij. Kies een andere.",
+      "cannotBook": "Deze tijd kan niet worden geboekt",
+      "fullyBooked": "Deze tijd is volgeboekt",
+      "timeFree": "Deze tijd is vrij: boek hem gewoon.",
+      "changedMeanwhile": "Iemand anders heeft dit intussen gewijzigd. Laad opnieuw om de wijzigingen te zien."
+    },
+    "hoursOf": "Openingstijden van",
+    "hoursOfBusiness": "Het bedrijf (elke locatie)",
+    "hoursFollow": "Deze locatie volgt de openingstijden van het bedrijf. Sla op om haar eigen tijden te geven.",
+    "useBusinessHours": "Tijden van het bedrijf volgen",
+    "saveHours": "Openingstijden opslaan",
+    "booking": {
+      "title": "Hoe afspraken worden geboekt",
+      "slotMinutes": "Duur van een afspraak (minuten)",
+      "slotMinutesHelp": "De openingstijden worden verdeeld in tijden van deze duur.",
+      "capacity": "Afspraken tegelijk",
+      "capacityHelp": "1 voor één persoon tegelijk; meer voor groepen of meerdere medewerkers.",
+      "bufferMinutes": "Vrije tijd rond elke afspraak (minuten)",
+      "bufferMinutesHelp": "Vrij gehouden voor en na elke afspraak, om op te ruimen of te reizen. 0: direct achter elkaar.",
+      "noticeMinutes": "Minstens … minuten vooruit boeken",
+      "noticeMinutesHelp": "Tijden die eerder zijn, worden niet aangeboden.",
+      "daysAhead": "Hoogstens … dagen vooruit boeken"
+    },
+    "services": {
+      "intro": "Wat bezoekers boeken, elk met een eigen duur en prijs. Bezoekers kiezen eerst een dienst, in deze volgorde, en zien de vrije tijden waarin die past. Zonder diensten duurt elke afspraak zo lang als ingesteld bij Openingstijden.",
+      "empty": "Geen diensten: elke afspraak duurt zo lang als ingesteld bij Openingstijden.",
+      "noPrice": "Geen prijs getoond",
+      "minutesShort": "{minutes} min",
+      "up": "{name} omhoog",
+      "down": "{name} omlaag",
+      "edit": "Bewerken",
+      "editLabel": "De dienst {name} bewerken",
+      "editTitle": "{name} bewerken",
+      "addTitle": "Dienst toevoegen",
+      "remove": "Verwijderen",
+      "removeLabel": "De dienst {name} verwijderen",
+      "removeTitle": "De dienst {name} verwijderen?",
+      "removeDescription": "Hij verdwijnt van je site. Zijn er afspraken voor geboekt, dan wordt hij gearchiveerd: die afspraken houden hem, en je kunt hem terugzetten.",
+      "removed": "Dienst verwijderd",
+      "archived": "Dienst gearchiveerd: er zijn afspraken voor geboekt",
+      "archivedTitle": "Gearchiveerd",
+      "restore": "Terugzetten",
+      "restoreLabel": "De dienst {name} terugzetten op de site",
+      "restored": "Dienst staat weer op de site",
+      "name": "Naam",
+      "description": "Omschrijving",
+      "minutes": "Duur in minuten",
+      "minutesHelp": "5 tot 480 minuten, in stappen van 5. Tijden beginnen op het raster van Openingstijden.",
+      "price": "Prijs",
+      "priceHelp": "Inclusief btw, in euro. Laat leeg om geen prijs te tonen.",
+      "pricePlaceholder": "17,50",
+      "priceInvalid": "Vul een bedrag in, zoals 17,50",
+      "add": "Dienst toevoegen",
+      "added": "Dienst toegevoegd",
+      "save": "Opslaan",
+      "saved": "Dienst opgeslagen",
+      "stopEditing": "Annuleren",
+      "failed": "De diensten konden niet worden gewijzigd"
+    }
+  }
+}

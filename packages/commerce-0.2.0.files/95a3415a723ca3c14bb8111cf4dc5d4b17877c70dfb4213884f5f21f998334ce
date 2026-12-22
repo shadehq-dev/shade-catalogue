@@ -1,0 +1,1 @@
+var we={"awaiting-approval":"info",pending:"warning",paid:"success",failed:"error",expired:"neutral",fulfilled:"info",cancelled:"neutral",refunded:"neutral"};export{we as a};
